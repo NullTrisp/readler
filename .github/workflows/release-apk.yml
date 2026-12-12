@@ -1,18 +1,41 @@
 name: Release Android APK
 
 on:
-  pull_request_target:
+  push:
     branches: [master]
-    types: [closed]
 
 permissions: {}
 
 jobs:
+  select-release:
+    if: ${{ !github.event.deleted }}
+    runs-on: ubuntu-latest
+    permissions:
+      pull-requests: read
+    outputs:
+      pr-number: ${{ steps.pr.outputs.number }}
+    steps:
+      - name: Find the labeled PR that merged this commit
+        id: pr
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -o pipefail
+          pr_number=$(gh api --paginate --slurp "repos/$GH_REPO/commits/$GITHUB_SHA/pulls" \
+            | jq -r --arg sha "$GITHUB_SHA" --arg branch "$GITHUB_REF_NAME" --arg repo "$GH_REPO" '
+              [ .[][]
+                | select(.merged_at != null and .merge_commit_sha == $sha)
+                | select(.base.ref == $branch and .base.repo.full_name == $repo)
+                | select(any(.labels[]; .name == "release-apk"))
+                | .number
+              ] | first // empty
+            ')
+          echo "number=$pr_number" >> "$GITHUB_OUTPUT"
+
   build:
-    if: >-
-      github.event.pull_request.merged == true &&
-      github.event.pull_request.merge_commit_sha != '' &&
-      contains(github.event.pull_request.labels.*.name, 'release-apk')
+    needs: select-release
+    if: needs.select-release.outputs.pr-number != ''
     runs-on: ubuntu-latest
     timeout-minutes: 90
     permissions:
@@ -21,7 +44,7 @@ jobs:
       - name: Check out the merged commit
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
-          ref: ${{ github.event.pull_request.merge_commit_sha }}
+          ref: ${{ github.sha }}
           persist-credentials: false
 
       - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
@@ -56,12 +79,12 @@ jobs:
           if-no-files-found: error
 
   publish:
-    needs: build
+    needs: [select-release, build]
     runs-on: ubuntu-latest
     permissions:
       contents: write
     concurrency:
-      group: release-apk-pr-${{ github.event.pull_request.number }}
+      group: release-apk-pr-${{ needs.select-release.outputs.pr-number }}
     steps:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
@@ -71,8 +94,8 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
-          PR_NUMBER: ${{ github.event.pull_request.number }}
-          MERGE_SHA: ${{ github.event.pull_request.merge_commit_sha }}
+          PR_NUMBER: ${{ needs.select-release.outputs.pr-number }}
+          MERGE_SHA: ${{ github.sha }}
         run: |
           tag="apk-pr-$PR_NUMBER"
           if tagged_sha=$(gh api "repos/$GH_REPO/commits/$tag" --jq .sha 2>/dev/null); then
