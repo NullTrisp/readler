@@ -39,6 +39,12 @@ npm test
 npm run doctor
 ```
 
+## Android APK releases
+
+Add the `release-apk` label before merging a pull request into `master`. GitHub Actions builds the merged commit with the `github-apk` EAS profile and publishes `readler.apk` in the GitHub release tagged `apk-pr-<PR number>`.
+
+Before the first release, set the repository's Actions secret `EXPO_TOKEN` to a token with build access to the linked Expo project. Set up that project's Android signing credentials for `com.nicolas.readler` using `npx eas-cli credentials --platform android`. The build uses the project's production environment and automatically increments Android's version code. If a release fails, rerun the workflow from the Actions tab.
+
 ## Architecture
 
 - `src/domain`: format-independent library, locator, bookmark, download, and sync contracts.
