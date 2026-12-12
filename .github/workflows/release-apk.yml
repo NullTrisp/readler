@@ -1,0 +1,98 @@
+name: Release Android APK
+
+on:
+  pull_request_target:
+    branches: [master]
+    types: [closed]
+
+permissions: {}
+
+jobs:
+  build:
+    if: >-
+      github.event.pull_request.merged == true &&
+      github.event.pull_request.merge_commit_sha != '' &&
+      contains(github.event.pull_request.labels.*.name, 'release-apk')
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    permissions:
+      contents: read
+    steps:
+      - name: Check out the merged commit
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          ref: ${{ github.event.pull_request.merge_commit_sha }}
+          persist-credentials: false
+
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: '22'
+          package-manager-cache: false
+
+      - run: npm ci
+
+      - name: Build signed APK on EAS
+        env:
+          EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
+        run: |
+          if [[ -z "$EXPO_TOKEN" ]]; then
+            echo '::error::Configure the EXPO_TOKEN repository secret before releasing an APK.'
+            exit 1
+          fi
+          npx --yes eas-cli@28.3.1 build --platform android --profile github-apk \
+            --non-interactive --wait --json > "$RUNNER_TEMP/eas-build.json"
+
+      - name: Download the APK
+        run: |
+          apk_url=$(jq -er '.[] | select(.status == "FINISHED") | .artifacts | .applicationArchiveUrl // .buildUrl' "$RUNNER_TEMP/eas-build.json")
+          curl --fail --silent --show-error --location --retry 3 --proto '=https' \
+            --output readler.apk "$apk_url"
+          unzip -tq readler.apk
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: readler-apk
+          path: readler.apk
+          if-no-files-found: error
+
+  publish:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    concurrency:
+      group: release-apk-pr-${{ github.event.pull_request.number }}
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: readler-apk
+
+      - name: Publish APK to GitHub Releases
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          MERGE_SHA: ${{ github.event.pull_request.merge_commit_sha }}
+        run: |
+          tag="apk-pr-$PR_NUMBER"
+          if tagged_sha=$(gh api "repos/$GH_REPO/commits/$tag" --jq .sha 2>/dev/null); then
+            if [[ "$tagged_sha" != "$MERGE_SHA" ]]; then
+              echo '::error::The release tag already points to a different commit.'
+              exit 1
+            fi
+          fi
+
+          if ! release=$(gh release view "$tag" --json isDraft,assets,targetCommitish 2>/dev/null); then
+            gh release create "$tag" --draft --target "$MERGE_SHA" \
+              --title "Readler Android APK (PR #$PR_NUMBER)" \
+              --notes "Android APK built from merge commit $MERGE_SHA for PR #$PR_NUMBER."
+          else
+            jq -e --arg sha "$MERGE_SHA" '.targetCommitish == $sha' <<< "$release" > /dev/null
+            if jq -e '.isDraft == false' <<< "$release" > /dev/null; then
+              jq -e '.assets | any(.name == "readler.apk" and .size > 0)' <<< "$release" > /dev/null
+              exit 0
+            fi
+          fi
+
+          gh release upload "$tag" readler.apk --clobber
+          gh release edit "$tag" --draft=false
