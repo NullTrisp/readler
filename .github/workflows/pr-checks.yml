@@ -135,7 +135,7 @@ jobs:
         run: |
           "$RUNNER_TEMP/trivy" --cache-dir "$RUNNER_TEMP/trivy-cache" fs --no-progress --ignorefile /dev/null \
             --scanners vuln --exit-code 0 --format json --output "$RUNNER_TEMP/trivy-vulnerabilities.json" candidate
-          node candidate/scripts/check-trivy-results.js --summary "$RUNNER_TEMP/trivy-vulnerabilities.json" >> "$GITHUB_STEP_SUMMARY"
+          node candidate/scripts/check-trivy-results.js --summary "$RUNNER_TEMP/trivy-vulnerabilities.json" "$GITHUB_STEP_SUMMARY"
 
       - name: Upload the Trivy vulnerability report
         if: github.event_name != 'pull_request'
