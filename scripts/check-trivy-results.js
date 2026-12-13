@@ -80,6 +80,8 @@ if (require.main === module) {
     } else {
       console.log(markdown);
     }
+  } else if (baselinePath === '--check-high-or-critical') {
+    process.exitCode = highVulnerabilities(candidate).length ? 1 : 0;
   } else {
     const baseline = JSON.parse(readFileSync(baselinePath, 'utf8'));
     const findings = compareTrivyReports(baseline, candidate);
