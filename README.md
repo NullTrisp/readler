@@ -39,6 +39,14 @@ npm test
 npm run doctor
 ```
 
+## Pull request checks
+
+Pull requests into `master` run Jest with LCOV coverage, wait for the SonarQube Cloud quality gate, then run Trivy. Trivy compares dependency findings against the PR base commit and blocks new high or critical vulnerabilities and any detected secrets. The `PR merge gate` check passes when all three jobs succeed.
+
+Import `NullTrisp/readler` in SonarQube Cloud and use CI-based analysis. Set `SONAR_TOKEN` as a GitHub Actions secret and set `SONAR_ORGANIZATION` and `SONAR_PROJECT_KEY` as GitHub Actions variables. The workflow also analyzes pushes to `master` so SonarQube Cloud has a baseline for comparing pull requests.
+
+GitHub withholds repository secrets from fork pull requests. A maintainer can review the changes and open a pull request from a branch in `NullTrisp/readler` to run the full pipeline.
+
 ## Android APK releases
 
 Add the `release-apk` label before merging a pull request into `master`. GitHub Actions builds the merged commit with the `github-apk` EAS profile and publishes `readler.apk` in the GitHub release tagged `apk-pr-<PR number>`.
