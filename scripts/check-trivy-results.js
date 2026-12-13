@@ -1,4 +1,4 @@
-const { readFileSync } = require('node:fs');
+const { appendFileSync, readFileSync } = require('node:fs');
 
 const blockingSeverities = new Set(['HIGH', 'CRITICAL']);
 
@@ -36,7 +36,7 @@ function compareTrivyReports(baseline, candidate) {
   return { newVulnerabilities, secrets };
 }
 
-function formatVulnerabilitySummary(report) {
+function summarizeVulnerabilities(report) {
   const counts = new Map(['CRITICAL', 'HIGH', 'MEDIUM', 'LOW', 'UNKNOWN'].map((severity) => [severity, 0]));
   let total = 0;
 
@@ -48,7 +48,7 @@ function formatVulnerabilitySummary(report) {
     }
   }
 
-  return [
+  const markdown = [
     '## Trivy vulnerabilities',
     '',
     '| Severity | Findings |',
@@ -58,14 +58,28 @@ function formatVulnerabilitySummary(report) {
     '',
     'Download the full JSON report from the `trivy-vulnerabilities` artifact.',
   ].join('\n');
+
+  const critical = counts.get('CRITICAL');
+  const high = counts.get('HIGH');
+  const annotation = critical || high
+    ? `::error title=Trivy dependency vulnerabilities::${critical} critical, ${high} high. See the run summary and the trivy-vulnerabilities artifact.`
+    : null;
+
+  return { markdown, annotation };
 }
 
 if (require.main === module) {
-  const [baselinePath, candidatePath] = process.argv.slice(2);
+  const [baselinePath, candidatePath, summaryPath] = process.argv.slice(2);
   const candidate = JSON.parse(readFileSync(candidatePath, 'utf8'));
 
   if (baselinePath === '--summary') {
-    console.log(formatVulnerabilitySummary(candidate));
+    const { markdown, annotation } = summarizeVulnerabilities(candidate);
+    if (summaryPath) {
+      appendFileSync(summaryPath, `${markdown}\n`);
+      if (annotation) console.log(annotation);
+    } else {
+      console.log(markdown);
+    }
   } else {
     const baseline = JSON.parse(readFileSync(baselinePath, 'utf8'));
     const findings = compareTrivyReports(baseline, candidate);
@@ -75,4 +89,4 @@ if (require.main === module) {
   }
 }
 
-module.exports = { compareTrivyReports, formatVulnerabilitySummary };
+module.exports = { compareTrivyReports, summarizeVulnerabilities };

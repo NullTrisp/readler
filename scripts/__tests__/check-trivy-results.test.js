@@ -1,5 +1,5 @@
 const { expect, test } = require('@jest/globals');
-const { compareTrivyReports, formatVulnerabilitySummary } = require('../check-trivy-results');
+const { compareTrivyReports, summarizeVulnerabilities } = require('../check-trivy-results');
 
 const existing = {
   PkgName: 'example-dependency',
@@ -63,7 +63,8 @@ test('summarizes all vulnerability severities across targets without counting se
     ],
   };
 
-  expect(formatVulnerabilitySummary(candidate)).toContain([
+  const { markdown, annotation } = summarizeVulnerabilities(candidate);
+  expect(markdown).toContain([
     '| CRITICAL | 1 |',
     '| HIGH | 2 |',
     '| MEDIUM | 1 |',
@@ -71,8 +72,25 @@ test('summarizes all vulnerability severities across targets without counting se
     '| UNKNOWN | 1 |',
     '| **Total** | **6** |',
   ].join('\n'));
+  expect(annotation).toContain('1 critical, 2 high');
 });
 
 test('summarizes an empty report with zero findings', () => {
-  expect(formatVulnerabilitySummary({})).toContain('| **Total** | **0** |');
+  const { markdown, annotation } = summarizeVulnerabilities({});
+  expect(markdown).toContain('| **Total** | **0** |');
+  expect(annotation).toBeNull();
+});
+
+test.each([
+  ['HIGH', '0 critical, 1 high'],
+  ['CRITICAL', '1 critical, 0 high'],
+])('emits a GitHub error annotation for a %s finding', (Severity, counts) => {
+  const { annotation } = summarizeVulnerabilities(report([{ Severity }]));
+  expect(annotation).toMatch(/^::error title=/);
+  expect(annotation).toContain(counts);
+});
+
+test('omits the annotation for findings below high severity', () => {
+  const { annotation } = summarizeVulnerabilities(report([{ Severity: 'MEDIUM' }]));
+  expect(annotation).toBeNull();
 });
