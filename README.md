@@ -57,7 +57,9 @@ To build a newer commit, remove and reapply the label. The preview uses the exis
 
 Release Please keeps a version PR up to date as changes land in `master`. Use Conventional Commit prefixes such as `feat:` and `fix:` in squash merge titles so Release Please can calculate the next version and update `CHANGELOG.md`.
 
-If GitHub asks to approve workflow runs on the bot's PR, select **Approve workflows to run** and wait for `PR merge gate` to pass. Merge the version PR to create the `v<version>` tag and a draft GitHub release. GitHub Actions builds the tagged commit with the `github-apk` EAS profile, attaches `readler.apk`, and publishes the release.
+Release Please uses a private GitHub App installed only on `NullTrisp/readler`. Configure its client ID as the Actions variable `RELEASE_PLEASE_APP_CLIENT_ID` and its private key as the Actions secret `RELEASE_PLEASE_APP_PRIVATE_KEY`. The app needs read and write access to contents, issues, and pull requests so it can update the version PR and create the release draft. Its PR checks start automatically.
+
+Wait for `PR merge gate` to pass and merge the version PR to create the `v<version>` tag and a draft GitHub release. GitHub Actions builds the tagged commit with the `github-apk` EAS profile, attaches `readler.apk`, and publishes the release.
 
 EAS uses the `EXPO_TOKEN` Actions secret and the linked project's production environment and Android signing credentials. It automatically increments Android's version code. If the build or upload fails, use **Re-run failed jobs** on the release workflow.
 
