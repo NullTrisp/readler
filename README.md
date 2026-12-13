@@ -43,7 +43,7 @@ npm run doctor
 
 Pull requests into `master` run Jest with LCOV coverage, wait for the SonarQube Cloud quality gate, then run Trivy. Trivy compares dependency findings against the PR base commit and blocks new high or critical vulnerabilities and any detected secrets. The `PR merge gate` check passes when all three jobs succeed.
 
-Trivy scans `master` on every push and daily at 04:17 UTC. Open the **PR checks** run in GitHub Actions to see vulnerability totals by severity in the summary and download the complete JSON from the **trivy-vulnerabilities** artifact, available for 30 days. Trivy publishes the report before failing the job for high or critical vulnerabilities or detected secrets. Android releases run in a separate workflow.
+Trivy scans `master` on every push and daily at 04:17 UTC. Open the **PR checks** run in GitHub Actions to see vulnerability totals and individual findings sorted by severity, with affected packages and available fixes. The **trivy-vulnerabilities** artifact contains the complete JSON for 30 days. Trivy publishes the report before failing the job for high or critical vulnerabilities or detected secrets. Android releases run in a separate workflow.
 
 Import `NullTrisp/readler` in SonarQube Cloud and use CI-based analysis. Set `SONAR_TOKEN` as a GitHub Actions secret and set `SONAR_ORGANIZATION` and `SONAR_PROJECT_KEY` as GitHub Actions variables. The workflow also analyzes pushes to `master` so SonarQube Cloud has a baseline for comparing pull requests.
 

@@ -1,3 +1,4 @@
+const { Buffer } = require('node:buffer');
 const { spawnSync } = require('node:child_process');
 const { mkdtempSync, rmdirSync, rmSync, writeFileSync } = require('node:fs');
 const { tmpdir } = require('node:os');
@@ -82,7 +83,36 @@ test('summarizes all vulnerability severities across targets without counting se
 test('summarizes an empty report with zero findings', () => {
   const { markdown, annotation } = summarizeVulnerabilities({});
   expect(markdown).toContain('| **Total** | **0** |');
+  expect(markdown).not.toContain('Vulnerability details');
   expect(annotation).toBeNull();
+});
+
+test('lists findings by severity with available fixes and their affected targets', () => {
+  const low = { ...existing, Severity: 'LOW' };
+  const critical = {
+    ...existing,
+    Severity: 'CRITICAL',
+    VulnerabilityID: 'TEST-002',
+    FixedVersion: '1.0.1, 2.0.0',
+    Title: 'Unexpected <markup> | in package\nmetadata',
+  };
+  const { markdown } = summarizeVulnerabilities({
+    Results: [...report([low]).Results, ...report([critical], 'other/package-lock.json').Results],
+  });
+
+  expect(markdown).toContain([
+    '| CRITICAL | TEST-002 | example-dependency | 1.0.0 | 1.0.1, 2.0.0 | Unexpected &#60;markup&#62; &#124; in package metadata | other/package-lock.json |',
+    '| LOW | TEST-001 | example-dependency | 1.0.0 | — | — | package-lock.json |',
+  ].join('\n'));
+});
+
+test('keeps severe findings visible when the summary reaches the GitHub size limit', () => {
+  const oversized = { ...existing, Severity: 'MEDIUM', Title: 'é'.repeat(530000) };
+  const { markdown } = summarizeVulnerabilities(report([oversized, existing]));
+
+  expect(Buffer.byteLength(`${markdown}\n`)).toBeLessThanOrEqual(1024 * 1024);
+  expect(markdown).toContain('| HIGH | TEST-001 | example-dependency |');
+  expect(markdown).toContain('Showing 1 of 2 findings.');
 });
 
 test.each([
