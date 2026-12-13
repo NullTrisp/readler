@@ -152,6 +152,10 @@ jobs:
           "$RUNNER_TEMP/trivy" --cache-dir "$RUNNER_TEMP/trivy-cache" fs --no-progress --ignorefile /dev/null \
             --scanners secret --exit-code 1 --format table candidate
 
+      - name: Fail Trivy on high or critical vulnerabilities on master
+        if: github.event_name != 'pull_request'
+        run: node candidate/scripts/check-trivy-results.js --check-high-or-critical "$RUNNER_TEMP/trivy-vulnerabilities.json"
+
   gate:
     name: PR merge gate
     needs: [tests, sonarqube, trivy]

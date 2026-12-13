@@ -1,3 +1,7 @@
+const { spawnSync } = require('node:child_process');
+const { mkdtempSync, rmdirSync, rmSync, writeFileSync } = require('node:fs');
+const { tmpdir } = require('node:os');
+const { join } = require('node:path');
 const { expect, test } = require('@jest/globals');
 const { compareTrivyReports, summarizeVulnerabilities } = require('../check-trivy-results');
 
@@ -93,4 +97,26 @@ test.each([
 test('omits the annotation for findings below high severity', () => {
   const { annotation } = summarizeVulnerabilities(report([{ Severity: 'MEDIUM' }]));
   expect(annotation).toBeNull();
+});
+
+test.each([
+  ['HIGH', 1],
+  ['CRITICAL', 1],
+  ['MEDIUM', 0],
+])('checks a %s finding on master with exit code %i', (severity, expectedStatus) => {
+  const directory = mkdtempSync(join(tmpdir(), 'readler-trivy-'));
+  const reportPath = join(directory, 'report.json');
+
+  try {
+    writeFileSync(reportPath, JSON.stringify(report([{ ...existing, Severity: severity }])));
+    const result = spawnSync(process.execPath, [
+      require.resolve('../check-trivy-results'),
+      '--check-high-or-critical',
+      reportPath,
+    ]);
+    expect(result.status).toBe(expectedStatus);
+  } finally {
+    rmSync(reportPath, { force: true });
+    rmdirSync(directory);
+  }
 });
