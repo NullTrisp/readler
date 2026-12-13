@@ -15,6 +15,11 @@ on:
       retention-days:
         type: number
         default: 0
+    outputs:
+      artifact-id:
+        value: ${{ jobs.build.outputs.artifact-id }}
+      artifact-url:
+        value: ${{ jobs.build.outputs.artifact-url }}
     secrets:
       EXPO_TOKEN:
         required: true
@@ -27,6 +32,9 @@ jobs:
     name: Build signed APK
     runs-on: ubuntu-latest
     timeout-minutes: 90
+    outputs:
+      artifact-id: ${{ steps.upload.outputs.artifact-id }}
+      artifact-url: ${{ steps.upload.outputs.artifact-url }}
     steps:
       - name: Check out the selected commit
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
@@ -60,7 +68,8 @@ jobs:
             --output readler.apk "$apk_url"
           unzip -tq readler.apk
 
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+      - id: upload
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: ${{ inputs.artifact-name }}
           path: readler.apk
