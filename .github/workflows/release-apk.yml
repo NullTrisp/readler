@@ -3,56 +3,74 @@ name: Release Android APK
 on:
   push:
     branches: [master]
+  workflow_dispatch:
 
 permissions: {}
 
+defaults:
+  run:
+    shell: bash
+
 jobs:
-  select-release:
-    if: ${{ !github.event.deleted }}
+  release:
+    name: Prepare release with Release Please
+    if: github.ref == 'refs/heads/master' && !github.event.deleted
     runs-on: ubuntu-latest
+    timeout-minutes: 10
+    concurrency:
+      group: release-please-master
     permissions:
-      pull-requests: read
+      contents: write
+      issues: write
+      pull-requests: write
     outputs:
-      pr-number: ${{ steps.pr.outputs.number }}
+      tag: ${{ steps.release-please.outputs.tag_name || steps.retry.outputs.tag }}
+      sha: ${{ steps.release-please.outputs.sha || steps.retry.outputs.sha }}
     steps:
-      - name: Find the labeled PR that merged this commit
-        id: pr
+      - name: Update the release PR or create a release draft
+        id: release-please
+        uses: googleapis/release-please-action@668c1de704f17c706ec89857d41bc761a4835d9a # v5.0.2
+        with:
+          target-branch: master
+
+      - name: Recover the draft from a previous attempt
+        id: retry
+        if: steps.release-please.outputs.release_created != 'true' && github.run_attempt > 1
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
         run: |
-          set -o pipefail
-          pr_number=$(gh api --paginate --slurp "repos/$GH_REPO/commits/$GITHUB_SHA/pulls" \
-            | jq -r --arg sha "$GITHUB_SHA" --arg branch "$GITHUB_REF_NAME" --arg repo "$GH_REPO" '
-              [ .[][]
-                | select(.merged_at != null and .merge_commit_sha == $sha)
-                | select(.base.ref == $branch and .base.repo.full_name == $repo)
-                | select(any(.labels[]; .name == "release-apk"))
-                | .number
-              ] | first // empty
-            ')
-          echo "number=$pr_number" >> "$GITHUB_OUTPUT"
+          version=$(gh api "repos/$GH_REPO/contents/.release-please-manifest.json?ref=$GITHUB_SHA" --jq .content \
+            | base64 --decode | jq -er '."."')
+          tag="v$version"
+          if draft=$(gh release view "$tag" --json isDraft --jq .isDraft 2>/dev/null) && [[ "$draft" == true ]]; then
+            tagged_sha=$(gh api "repos/$GH_REPO/commits/$tag" --jq .sha)
+            if [[ "$tagged_sha" == "$GITHUB_SHA" ]]; then
+              printf 'tag=%s\nsha=%s\n' "$tag" "$tagged_sha" >> "$GITHUB_OUTPUT"
+            fi
+          fi
 
   build:
-    needs: select-release
-    if: needs.select-release.outputs.pr-number != ''
+    needs: release
+    if: needs.release.outputs.tag != '' && needs.release.outputs.sha != ''
     permissions:
       contents: read
     uses: ./.github/workflows/build-android-apk.yml
     with:
-      ref: ${{ github.sha }}
+      ref: ${{ needs.release.outputs.sha }}
       profile: github-apk
       artifact-name: readler-apk
     secrets:
       EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
 
   publish:
-    needs: [select-release, build]
+    needs: [release, build]
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     permissions:
       contents: write
     concurrency:
-      group: release-apk-pr-${{ needs.select-release.outputs.pr-number }}
+      group: release-apk-${{ needs.release.outputs.tag }}
     steps:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
@@ -62,28 +80,20 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
-          PR_NUMBER: ${{ needs.select-release.outputs.pr-number }}
-          MERGE_SHA: ${{ github.sha }}
+          RELEASE_TAG: ${{ needs.release.outputs.tag }}
+          RELEASE_SHA: ${{ needs.release.outputs.sha }}
         run: |
-          tag="apk-pr-$PR_NUMBER"
-          if tagged_sha=$(gh api "repos/$GH_REPO/commits/$tag" --jq .sha 2>/dev/null); then
-            if [[ "$tagged_sha" != "$MERGE_SHA" ]]; then
-              echo '::error::The release tag already points to a different commit.'
-              exit 1
-            fi
+          tagged_sha=$(gh api "repos/$GH_REPO/commits/$RELEASE_TAG" --jq .sha)
+          if [[ "$tagged_sha" != "$RELEASE_SHA" ]]; then
+            echo '::error::The release tag points to a different commit from the APK build.'
+            exit 1
           fi
 
-          if ! release=$(gh release view "$tag" --json isDraft,assets,targetCommitish 2>/dev/null); then
-            gh release create "$tag" --draft --target "$MERGE_SHA" \
-              --title "Readler Android APK (PR #$PR_NUMBER)" \
-              --notes "Android APK built from merge commit $MERGE_SHA for PR #$PR_NUMBER."
-          else
-            jq -e --arg sha "$MERGE_SHA" '.targetCommitish == $sha' <<< "$release" > /dev/null
-            if jq -e '.isDraft == false' <<< "$release" > /dev/null; then
-              jq -e '.assets | any(.name == "readler.apk" and .size > 0)' <<< "$release" > /dev/null
-              exit 0
-            fi
+          release=$(gh release view "$RELEASE_TAG" --json isDraft,assets)
+          if jq -e '.isDraft == false' <<< "$release" > /dev/null; then
+            jq -e '.assets | any(.name == "readler.apk" and .size > 0)' <<< "$release" > /dev/null
+            exit 0
           fi
 
-          gh release upload "$tag" readler.apk --clobber
-          gh release edit "$tag" --draft=false
+          gh release upload "$RELEASE_TAG" readler.apk --clobber
+          gh release edit "$RELEASE_TAG" --draft=false --verify-tag

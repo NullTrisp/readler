@@ -55,9 +55,11 @@ To build a newer commit, remove and reapply the label. The preview uses the exis
 
 ## Android APK releases
 
-Add the `release-apk` label before merging a pull request into `master`. GitHub Actions builds the merged commit with the `github-apk` EAS profile and publishes `readler.apk` in the GitHub release tagged `apk-pr-<PR number>`.
+Release Please keeps a version PR up to date as changes land in `master`. Use Conventional Commit prefixes such as `feat:` and `fix:` in squash merge titles so Release Please can calculate the next version and update `CHANGELOG.md`.
 
-Before the first release, set the repository's Actions secret `EXPO_TOKEN` to a token with build access to the linked Expo project. Set up that project's Android signing credentials for `com.nicolas.readler` using `npx eas-cli credentials --platform android`. The build uses the project's production environment and automatically increments Android's version code. If a release fails, rerun the workflow from the Actions tab.
+If GitHub asks to approve workflow runs on the bot's PR, select **Approve workflows to run** and wait for `PR merge gate` to pass. Merge the version PR to create the `v<version>` tag and a draft GitHub release. GitHub Actions builds the tagged commit with the `github-apk` EAS profile, attaches `readler.apk`, and publishes the release.
+
+EAS uses the `EXPO_TOKEN` Actions secret and the linked project's production environment and Android signing credentials. It automatically increments Android's version code. If the build or upload fails, use **Re-run failed jobs** on the release workflow.
 
 ## Architecture
 
