@@ -39,9 +39,11 @@ npm test
 npm run doctor
 ```
 
+After installing dependencies, run `git config --local core.hooksPath .githooks` once per clone to enable the pre-commit hook. It checks staged changes for whitespace errors and lints the staged JavaScript and TypeScript content.
+
 ## Pull request checks
 
-Pull requests into `master` run Jest with LCOV coverage, wait for the SonarQube Cloud quality gate, then run Trivy. Trivy compares dependency findings against the PR base commit and blocks new high or critical vulnerabilities and any detected secrets. The `PR merge gate` check passes when all three jobs succeed.
+Pull requests into `master` run TypeScript, ESLint, and Jest with LCOV coverage, wait for the SonarQube Cloud quality gate, then run Trivy. Trivy compares dependency findings against the PR base commit and blocks new high or critical vulnerabilities and any detected secrets. The `PR merge gate` check passes when all three jobs succeed.
 
 Trivy scans `master` on every push and daily at 04:17 UTC. Open the **PR checks** run in GitHub Actions to see vulnerability totals and individual findings sorted by severity, with affected packages and available fixes. The **trivy-vulnerabilities** artifact contains the complete JSON for 30 days. Trivy publishes the report before failing the job for high or critical vulnerabilities or detected secrets. Android releases run in a separate workflow.
 
