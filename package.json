@@ -31,7 +31,7 @@
     "expo-web-browser": "~57.0.2",
     "i18next": "^26.3.6",
     "jszip": "^3.10.1",
-    "pdfjs-dist": "^6.1.200",
+    "pdfjs-dist": "^6.2.108",
     "react": "19.2.3",
     "react-dom": "19.2.3",
     "react-i18next": "^17.0.11",
@@ -69,7 +69,8 @@
     "lint": "expo lint",
     "typecheck": "tsc --noEmit",
     "test": "jest --runInBand",
-    "doctor": "npx expo-doctor"
+    "doctor": "npx expo-doctor",
+    "postinstall": "node scripts/patch-query-string.js"
   },
   "jest": {
     "preset": "jest-expo",
@@ -81,7 +82,11 @@
   "private": true,
   "overrides": {
     "epubjs": {
-      "@xmldom/xmldom": "^0.8.13"
+      "@xmldom/xmldom": "^0.8.15"
+    },
+    "@expo/metro": "~56.0.2",
+    "query-string@7.1.3": {
+      "decode-uri-component": "^0.5.1"
     }
   }
 }
