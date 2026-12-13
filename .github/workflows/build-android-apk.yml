@@ -1,0 +1,68 @@
+name: Build Android APK
+
+on:
+  workflow_call:
+    inputs:
+      ref:
+        type: string
+        required: true
+      profile:
+        type: string
+        required: true
+      artifact-name:
+        type: string
+        required: true
+      retention-days:
+        type: number
+        default: 0
+    secrets:
+      EXPO_TOKEN:
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Build signed APK
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - name: Check out the selected commit
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          ref: ${{ inputs.ref }}
+          persist-credentials: false
+
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: '22'
+          package-manager-cache: false
+
+      - run: npm ci
+
+      - name: Build APK on EAS
+        env:
+          EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
+          EAS_PROFILE: ${{ inputs.profile }}
+        run: |
+          if [[ -z "$EXPO_TOKEN" ]]; then
+            echo '::error::Configure the EXPO_TOKEN repository secret before building an APK.'
+            exit 1
+          fi
+          npx --yes eas-cli@28.3.1 build --platform android --profile "$EAS_PROFILE" \
+            --non-interactive --wait --json > "$RUNNER_TEMP/eas-build.json"
+
+      - name: Download the APK
+        run: |
+          apk_url=$(jq -er '.[] | select(.status == "FINISHED") | .artifacts | .applicationArchiveUrl // .buildUrl' "$RUNNER_TEMP/eas-build.json")
+          curl --fail --silent --show-error --location --retry 3 --proto '=https' \
+            --output readler.apk "$apk_url"
+          unzip -tq readler.apk
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: ${{ inputs.artifact-name }}
+          path: readler.apk
+          if-no-files-found: error
+          retention-days: ${{ inputs.retention-days }}
