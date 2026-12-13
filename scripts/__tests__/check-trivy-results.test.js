@@ -1,4 +1,5 @@
-const { compareTrivyReports } = require('../check-trivy-results');
+const { expect, test } = require('@jest/globals');
+const { compareTrivyReports, formatVulnerabilitySummary } = require('../check-trivy-results');
 
 const existing = {
   PkgName: 'example-dependency',
@@ -51,4 +52,27 @@ test('blocks secrets at any severity and omits the matched value', () => {
     newVulnerabilities: [],
     secrets: [{ target: 'fixtures/example.txt', rule: 'fake-rule', line: 7 }],
   });
+});
+
+test('summarizes all vulnerability severities across targets without counting secrets', () => {
+  const candidate = {
+    Results: [
+      ...report([existing, { Severity: 'CRITICAL' }, { Severity: 'LOW' }]).Results,
+      ...report([existing, { Severity: 'MEDIUM' }, { Severity: 'UNKNOWN' }], 'other/package-lock.json').Results,
+      { Secrets: [{ Severity: 'HIGH' }] },
+    ],
+  };
+
+  expect(formatVulnerabilitySummary(candidate)).toContain([
+    '| CRITICAL | 1 |',
+    '| HIGH | 2 |',
+    '| MEDIUM | 1 |',
+    '| LOW | 1 |',
+    '| UNKNOWN | 1 |',
+    '| **Total** | **6** |',
+  ].join('\n'));
+});
+
+test('summarizes an empty report with zero findings', () => {
+  expect(formatVulnerabilitySummary({})).toContain('| **Total** | **0** |');
 });
