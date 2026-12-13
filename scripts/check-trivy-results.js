@@ -36,14 +36,43 @@ function compareTrivyReports(baseline, candidate) {
   return { newVulnerabilities, secrets };
 }
 
-if (require.main === module) {
-  const [baselinePath, candidatePath] = process.argv.slice(2);
-  const baseline = JSON.parse(readFileSync(baselinePath, 'utf8'));
-  const candidate = JSON.parse(readFileSync(candidatePath, 'utf8'));
-  const findings = compareTrivyReports(baseline, candidate);
+function formatVulnerabilitySummary(report) {
+  const counts = new Map(['CRITICAL', 'HIGH', 'MEDIUM', 'LOW', 'UNKNOWN'].map((severity) => [severity, 0]));
+  let total = 0;
 
-  console.log(JSON.stringify(findings, null, 2));
-  process.exitCode = findings.newVulnerabilities.length || findings.secrets.length ? 1 : 0;
+  for (const result of report.Results ?? []) {
+    for (const finding of result.Vulnerabilities ?? []) {
+      const severity = counts.has(finding.Severity) ? finding.Severity : 'UNKNOWN';
+      counts.set(severity, counts.get(severity) + 1);
+      total += 1;
+    }
+  }
+
+  return [
+    '## Trivy vulnerabilities',
+    '',
+    '| Severity | Findings |',
+    '| --- | ---: |',
+    ...Array.from(counts, ([severity, count]) => `| ${severity} | ${count} |`),
+    `| **Total** | **${total}** |`,
+    '',
+    'Download the full JSON report from the `trivy-vulnerabilities` artifact.',
+  ].join('\n');
 }
 
-module.exports = { compareTrivyReports };
+if (require.main === module) {
+  const [baselinePath, candidatePath] = process.argv.slice(2);
+  const candidate = JSON.parse(readFileSync(candidatePath, 'utf8'));
+
+  if (baselinePath === '--summary') {
+    console.log(formatVulnerabilitySummary(candidate));
+  } else {
+    const baseline = JSON.parse(readFileSync(baselinePath, 'utf8'));
+    const findings = compareTrivyReports(baseline, candidate);
+
+    console.log(JSON.stringify(findings, null, 2));
+    process.exitCode = findings.newVulnerabilities.length || findings.secrets.length ? 1 : 0;
+  }
+}
+
+module.exports = { compareTrivyReports, formatVulnerabilitySummary };
