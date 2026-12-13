@@ -47,6 +47,12 @@ Import `NullTrisp/readler` in SonarQube Cloud and use CI-based analysis. Set `SO
 
 GitHub withholds repository secrets from fork pull requests. A maintainer can review the changes and open a pull request from a branch in `NullTrisp/readler` to run the full pipeline.
 
+## Android APK previews
+
+Add `apk-preview` to an open pull request whose source branch is in `NullTrisp/readler`. GitHub Actions builds the commit at the tip of the PR when you add the label. Download `readler-preview-pr-<PR number>` from the run's **Artifacts** section and extract `readler.apk`. The artifact is available for seven days.
+
+To build a newer commit, remove and reapply the label. The preview uses the existing EAS `preview` profile and Android package `com.nicolas.readler`. It can replace an installed Readler build with the same signing key.
+
 ## Android APK releases
 
 Add the `release-apk` label before merging a pull request into `master`. GitHub Actions builds the merged commit with the `github-apk` EAS profile and publishes `readler.apk` in the GitHub release tagged `apk-pr-<PR number>`.

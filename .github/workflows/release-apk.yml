@@ -36,47 +36,15 @@ jobs:
   build:
     needs: select-release
     if: needs.select-release.outputs.pr-number != ''
-    runs-on: ubuntu-latest
-    timeout-minutes: 90
     permissions:
       contents: read
-    steps:
-      - name: Check out the merged commit
-        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
-        with:
-          ref: ${{ github.sha }}
-          persist-credentials: false
-
-      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
-        with:
-          node-version: '22'
-          package-manager-cache: false
-
-      - run: npm ci
-
-      - name: Build signed APK on EAS
-        env:
-          EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
-        run: |
-          if [[ -z "$EXPO_TOKEN" ]]; then
-            echo '::error::Configure the EXPO_TOKEN repository secret before releasing an APK.'
-            exit 1
-          fi
-          npx --yes eas-cli@28.3.1 build --platform android --profile github-apk \
-            --non-interactive --wait --json > "$RUNNER_TEMP/eas-build.json"
-
-      - name: Download the APK
-        run: |
-          apk_url=$(jq -er '.[] | select(.status == "FINISHED") | .artifacts | .applicationArchiveUrl // .buildUrl' "$RUNNER_TEMP/eas-build.json")
-          curl --fail --silent --show-error --location --retry 3 --proto '=https' \
-            --output readler.apk "$apk_url"
-          unzip -tq readler.apk
-
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
-        with:
-          name: readler-apk
-          path: readler.apk
-          if-no-files-found: error
+    uses: ./.github/workflows/build-android-apk.yml
+    with:
+      ref: ${{ github.sha }}
+      profile: github-apk
+      artifact-name: readler-apk
+    secrets:
+      EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
 
   publish:
     needs: [select-release, build]
