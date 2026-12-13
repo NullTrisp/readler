@@ -19,25 +19,32 @@ jobs:
     timeout-minutes: 10
     concurrency:
       group: release-please-master
-    permissions:
-      contents: write
-      issues: write
-      pull-requests: write
     outputs:
       tag: ${{ steps.release-please.outputs.tag_name || steps.retry.outputs.tag }}
       sha: ${{ steps.release-please.outputs.sha || steps.retry.outputs.sha }}
     steps:
+      - name: Generate the Readler release app token
+        id: app-token
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          client-id: ${{ vars.RELEASE_PLEASE_APP_CLIENT_ID }}
+          private-key: ${{ secrets.RELEASE_PLEASE_APP_PRIVATE_KEY }}
+          permission-contents: write
+          permission-issues: write
+          permission-pull-requests: write
+
       - name: Update the release PR or create a release draft
         id: release-please
         uses: googleapis/release-please-action@668c1de704f17c706ec89857d41bc761a4835d9a # v5.0.2
         with:
+          token: ${{ steps.app-token.outputs.token }}
           target-branch: master
 
       - name: Recover the draft from a previous attempt
         id: retry
         if: steps.release-please.outputs.release_created != 'true' && github.run_attempt > 1
         env:
-          GH_TOKEN: ${{ github.token }}
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
           GH_REPO: ${{ github.repository }}
         run: |
           version=$(gh api "repos/$GH_REPO/contents/.release-please-manifest.json?ref=$GITHUB_SHA" --jq .content \
