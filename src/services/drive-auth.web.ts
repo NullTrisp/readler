@@ -132,7 +132,7 @@ export async function signOutDrive(revoke = false) {
     return true;
   }
 
-  const token = accessToken && Date.now() < expiresAt ? accessToken : await requestToken('');
+  const token = await getDriveAccessToken();
   await loadGoogleIdentity();
   await new Promise<void>((resolve, reject) => window.google!.accounts.oauth2.revoke(token, (response) => {
     if (response.successful || response.error === 'invalid_token') resolve();
@@ -146,5 +146,5 @@ export async function signOutDrive(revoke = false) {
 
 export async function getDriveAccessToken() {
   if (accessToken && Date.now() < expiresAt) return accessToken;
-  return requestToken('');
+  throw new Error(i18n.t('driveReconnectRequired'));
 }

@@ -6,7 +6,7 @@ import { Platform, ScrollView, StyleSheet, View } from 'react-native';
 import { AppText, Button, Card, Screen, confirmAction, useReadlerTheme } from '@/components/readler-ui';
 import type { LibraryMode } from '@/domain/models';
 import { useNoticeTimeout } from '@/hooks/use-notice-timeout';
-import { signOutDrive } from '@/services/drive';
+import { signInToDrive, signOutDrive } from '@/services/drive';
 import { deleteAllSynchronizedData, deleteLocalAndSynchronizedData } from '@/services/sync';
 import { canLinkFolder, useApp } from '@/state/app-provider';
 
@@ -14,7 +14,7 @@ export default function SettingsScreen() {
   const { t } = useTranslation();
   const colors = useReadlerTheme();
   const { mode, sources, importFiles, linkFolder, changeLibraryMode, disconnectSource, sync, refresh, loading } = useApp();
-  const [driveAction, setDriveAction] = useState<'signOut' | 'changeAccount' | 'deleteSync' | 'deleteAll' | 'revoke' | null>(null);
+  const [driveAction, setDriveAction] = useState<'reconnect' | 'signOut' | 'changeAccount' | 'deleteSync' | 'deleteAll' | 'revoke' | null>(null);
   const [driveNotice, setDriveNotice] = useState<{ error: boolean; message: string } | null>(null);
   useNoticeTimeout(driveNotice, setDriveNotice);
   const modeName = mode === 'drive' ? t('sourceDrive') : mode === 'local' ? t('sourceLocal') : t('modeUnconfigured');
@@ -59,6 +59,17 @@ export default function SettingsScreen() {
     const deletedSnapshots = await deleteLocalAndSynchronizedData();
     await refresh();
     return deletedSnapshots;
+  };
+
+  const reconnectDrive = async () => {
+    const user = await signInToDrive();
+    if (!user) return false;
+    if (user.user.id !== sources.find((source) => source.kind === 'drive')?.accountId) {
+      await signOutDrive(false);
+      throw new Error(t('driveWrongAccount'));
+    }
+    await sync();
+    return true;
   };
 
   return <Screen><ScrollView contentContainerStyle={styles.scroll}>
@@ -119,6 +130,7 @@ export default function SettingsScreen() {
             <AppText style={driveNotice.error ? { color: colors.danger } : undefined}>{driveNotice.message}</AppText>
           </View>}
           <View style={styles.actions}>
+            <Button disabled={Boolean(driveAction)} loading={driveAction === 'reconnect'} onPress={() => void runDriveAction('reconnect', reconnectDrive, () => t('driveReconnected'))}>{t('driveReconnect')}</Button>
             <Button disabled={Boolean(driveAction)} loading={driveAction === 'signOut'} secondary onPress={() => void runDriveAction('signOut', () => signOutDrive(false), () => '', true)}>{t('signOut')}</Button>
             <Button disabled={Boolean(driveAction)} loading={driveAction === 'changeAccount'} secondary onPress={() => void runDriveAction('changeAccount', () => signOutDrive(false), () => '', true)}>{t('changeAccount')}</Button>
           </View>

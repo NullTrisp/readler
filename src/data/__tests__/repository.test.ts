@@ -125,10 +125,10 @@ describe('metadata updates and search', () => {
     expect(database.runAsync.mock.calls[0][1]).toBe(1);
   });
 
-  it('keeps a CBZ filename-derived title when applying embedded metadata', async () => {
+  it('applies the embedded title to CBZ items', async () => {
     await updateItemMetadata('item-1', { title: 'Embedded title', author: 'Writer' });
     const [sql, ...args] = database.runAsync.mock.calls[0];
-    expect(sql).toContain("title=CASE WHEN format='cbz' THEN title ELSE ? END");
+    expect(sql).toContain('title=?');
     expect(sql).toContain('author=?');
     expect(args.slice(0, 2)).toEqual(['Embedded title', 'Writer']);
   });

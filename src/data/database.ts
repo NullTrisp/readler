@@ -116,5 +116,15 @@ export async function migrate(database: SQLite.SQLiteDatabase) {
         PRAGMA user_version = 3;
       `);
     });
+    version = 3;
+  }
+
+  if (version < 4) {
+    await database.withTransactionAsync(async () => {
+      await database.execAsync(`
+        UPDATE library_items SET metadata_extracted = 0 WHERE format = 'cbz';
+        PRAGMA user_version = 4;
+      `);
+    });
   }
 }

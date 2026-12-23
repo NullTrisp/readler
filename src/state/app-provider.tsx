@@ -20,6 +20,7 @@ import {
   type LibraryMode,
 } from '@/domain/models';
 import { useNoticeTimeout } from '@/hooks/use-notice-timeout';
+import i18n from '@/i18n';
 import { connectDriveFolder, scanDriveSource, signOutDrive, type DriveFolder } from '@/services/drive';
 import { pauseDownload } from '@/services/downloads';
 import { disconnectLocalSource, importLocalFiles, linkAndroidFolder, materializeLocalItem, scanLocalSource } from '@/services/local-source';
@@ -225,9 +226,9 @@ export function AppProvider({ children }: PropsWithChildren) {
       if (existing) await removeSource(existing.id);
       const source = await connectDriveFolder(folder, accountId);
       await setSetting('onboardingComplete', 'true');
-      await syncReadingState(source);
       await activateMode('drive');
       router.replace('/');
+      void syncReadingState(source).catch(() => setError(i18n.t('syncDeferred')));
     }),
     [activateMode, router, run],
   );
