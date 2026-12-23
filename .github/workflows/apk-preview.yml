@@ -1,0 +1,145 @@
+name: Android APK preview
+run-name: Android APK preview (${{ github.event.action }}) for PR #${{ github.event.pull_request.number }}
+
+on:
+  pull_request:
+    types: [labeled]
+  # Cleanup only. It also needs to run when the PR has a merge conflict.
+  pull_request_target:
+    types: [unlabeled]
+
+permissions: {}
+
+concurrency:
+  group: >-
+    apk-preview-${{ github.event.label.name == 'apk-preview' &&
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      format('pr-{0}-{1}', github.event.pull_request.number, github.event.action) ||
+      format('run-{0}', github.run_id) }}
+  cancel-in-progress: true
+
+jobs:
+  prepare:
+    name: Clear previous preview
+    if: >-
+      github.event.label.name == 'apk-preview' &&
+      github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    concurrency:
+      group: apk-preview-update-pr-${{ github.event.pull_request.number }}
+    permissions:
+      actions: write
+      pull-requests: write
+    outputs:
+      artifact-name: ${{ steps.clear.outputs.artifact-name }}
+    steps:
+      - id: clear
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        with:
+          script: |
+            const repo = context.repo;
+            const number = context.issue.number;
+            const { data: pull } = await github.rest.pulls.get({ ...repo, pull_number: number });
+            const adding = context.payload.action === 'labeled';
+            const hasLabel = pull.labels.some(({ name }) => name === 'apk-preview');
+            if (adding !== hasLabel || (adding && pull.state !== 'open')) return;
+
+            const name = `readler-preview-pr-${number}`;
+            const artifacts = await github.paginate(github.rest.actions.listArtifactsForRepo, {
+              ...repo, name, per_page: 100,
+            });
+            for (const artifact of artifacts) {
+              if (artifact.name !== name) continue;
+              try {
+                await github.rest.actions.deleteArtifact({ ...repo, artifact_id: artifact.id });
+              } catch (error) {
+                if (error.status !== 404) throw error;
+              }
+            }
+
+            const comments = await github.paginate(github.rest.issues.listComments, {
+              ...repo, issue_number: number, per_page: 100,
+            });
+            for (const comment of comments) {
+              if (comment.user?.login !== 'github-actions[bot]' ||
+                  !comment.body?.startsWith('<!-- readler-apk-preview -->')) continue;
+              try {
+                await github.rest.issues.deleteComment({ ...repo, comment_id: comment.id });
+              } catch (error) {
+                if (error.status !== 404) throw error;
+              }
+            }
+
+            if (adding) core.setOutput('artifact-name', name);
+
+  build:
+    name: Build preview
+    needs: prepare
+    if: github.event_name == 'pull_request' && needs.prepare.outputs.artifact-name != ''
+    permissions:
+      contents: read
+    uses: ./.github/workflows/build-android-apk.yml
+    with:
+      ref: ${{ github.event.pull_request.head.sha }}
+      profile: preview
+      artifact-name: ${{ needs.prepare.outputs.artifact-name }}
+      retention-days: 7
+    secrets:
+      EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
+
+  publish:
+    name: Post preview link
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    concurrency:
+      group: apk-preview-update-pr-${{ github.event.pull_request.number }}
+    permissions:
+      actions: write
+      pull-requests: write
+    steps:
+      - uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        env:
+          ARTIFACT_ID: ${{ needs.build.outputs.artifact-id }}
+          ARTIFACT_URL: ${{ needs.build.outputs.artifact-url }}
+        with:
+          script: |
+            const repo = context.repo;
+            const number = context.issue.number;
+            const artifact = { ...repo, artifact_id: Number(process.env.ARTIFACT_ID) };
+            const url = process.env.ARTIFACT_URL;
+            if (!artifact.artifact_id || !url) throw new Error('The preview build did not return an artifact.');
+
+            const { data: pull } = await github.rest.pulls.get({ ...repo, pull_number: number });
+            try {
+              if (pull.state !== 'open' || !pull.labels.some(({ name }) => name === 'apk-preview')) {
+                await github.rest.actions.deleteArtifact(artifact);
+                return;
+              }
+              const { data } = await github.rest.actions.getArtifact(artifact);
+              if (data.expired) return;
+            } catch (error) {
+              if (error.status === 404) return;
+              throw error;
+            }
+
+            const marker = '<!-- readler-apk-preview -->';
+            const sha = context.payload.pull_request.head.sha;
+            const body = [
+              marker,
+              `**Android APK preview** for commit \`${sha.slice(0, 7)}\`.`,
+              '',
+              `[Download the APK artifact](${url}) and extract \`readler.apk\`.`,
+              'The download is available for seven days or until `apk-preview` is removed.',
+            ].join('\n');
+            const comments = await github.paginate(github.rest.issues.listComments, {
+              ...repo, issue_number: number, per_page: 100,
+            });
+            const preview = comments.find((comment) =>
+              comment.user?.login === 'github-actions[bot]' && comment.body?.startsWith(marker));
+            if (preview) {
+              await github.rest.issues.updateComment({ ...repo, comment_id: preview.id, body });
+            } else {
+              await github.rest.issues.createComment({ ...repo, issue_number: number, body });
+            }

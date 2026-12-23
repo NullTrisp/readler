@@ -9,14 +9,21 @@
       "distribution": "internal"
     },
     "preview": {
-      "environment": "preview",
       "distribution": "internal",
+      "environment": "preview",
       "android": {
         "buildType": "apk"
       }
     },
     "production": {
       "autoIncrement": true
+    },
+    "github-apk": {
+      "extends": "production",
+      "environment": "production",
+      "android": {
+        "buildType": "apk"
+      }
     }
   },
   "submit": {

@@ -1,0 +1,14 @@
+{
+  "$schema": "https://raw.githubusercontent.com/googleapis/release-please/v17.12.0/schemas/config.json",
+  "bootstrap-sha": "44292f022d4e9395dc88c70c28f95b1fd0d6bd83",
+  "always-update": true,
+  "packages": {
+    ".": {
+      "release-type": "expo",
+      "include-component-in-tag": false,
+      "include-v-in-tag": true,
+      "draft": true,
+      "force-tag-creation": true
+    }
+  }
+}
