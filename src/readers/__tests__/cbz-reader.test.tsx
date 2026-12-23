@@ -46,7 +46,12 @@ jest.mock('expo-file-system', () => ({
 
 jest.mock('react-native', () => ({
   ActivityIndicator: 'ActivityIndicator',
+  Platform: {
+    OS: 'ios',
+    select: (specifics: Record<string, unknown>) => specifics.ios ?? specifics.native ?? specifics.default,
+  },
   StyleSheet: { create: (styles: unknown) => styles },
+  TurboModuleRegistry: { get: () => null, getEnforcing: () => ({}) },
   View: 'View',
   useWindowDimensions: () => ({ width: 400, height: 800 }),
 }));
