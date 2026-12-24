@@ -17,6 +17,8 @@ import { deleteBrowserFile, getBrowserFile, getBrowserValue, putBrowserFile, put
 const IMPORT_SOURCE_ID = 'web-imports';
 const DIRECTORY_HANDLE_PREFIX = 'directory-handle:';
 const objectUrls = new Map<string, string>();
+const linkedFileFingerprints = new Map<string, string>();
+const retiredLinkedUrls = new Map<string, string[]>();
 
 type PermissionAwareDirectoryHandle = DirectoryHandleLike & {
   queryPermission?(options: { mode: 'read' }): Promise<PermissionState>;
@@ -134,9 +136,12 @@ export async function materializeLocalItem(item: LibraryItem) {
     const directory = await linkedDirectory(sourceId);
     const file = await getLinkedBrowserFile(directory, item.localUri);
     const cached = objectUrls.get(item.localUri);
-    if (cached) return cached;
+    const fingerprint = `${file.size}:${file.lastModified}`;
+    if (cached && linkedFileFingerprints.get(item.localUri) === fingerprint) return cached;
+    if (cached) retiredLinkedUrls.set(item.localUri, [...(retiredLinkedUrls.get(item.localUri) ?? []), cached]);
     const url = URL.createObjectURL(file);
     objectUrls.set(item.localUri, url);
+    linkedFileFingerprints.set(item.localUri, fingerprint);
     return url;
   }
   if (!item.localUri.startsWith('idb://')) return item.localUri;
@@ -155,6 +160,9 @@ export async function disconnectLocalSource(source: ContentSourceRecord) {
     for (const [key, url] of objectUrls) {
       if (key.startsWith(`readler-file:${encodeURIComponent(source.id)}/`)) {
         URL.revokeObjectURL(url);
+        for (const retired of retiredLinkedUrls.get(key) ?? []) URL.revokeObjectURL(retired);
+        retiredLinkedUrls.delete(key);
+        linkedFileFingerprints.delete(key);
         objectUrls.delete(key);
       }
     }

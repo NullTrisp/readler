@@ -55,6 +55,23 @@ it.each([['resume', resumeDownload], ['cancel', cancelDownload]] as const)('hand
   expect(refresh).toHaveBeenCalled();
 });
 
+it.each([['resume', resumeDownload, 'paused'], ['retry', startDownload, 'error']] as const)(
+  'allows pausing an ongoing %s transfer', async (action, service, status) => {
+    let finish!: () => void;
+    (service as jest.Mock).mockReturnValue(new Promise<void>((resolve) => { finish = resolve; }));
+    (pauseDownload as jest.Mock).mockImplementation(async () => { finish(); });
+    (useApp as jest.Mock).mockReturnValue({ mode: 'drive', items: [{ ...item, downloadStatus: status }], refresh });
+    await mount();
+    await act(async () => { button(action).props.onPress(); });
+    (useApp as jest.Mock).mockReturnValue({ mode: 'drive', items: [item], refresh });
+    await act(async () => { renderer.update(<DownloadsScreen />); });
+    expect(button('pause').props.loading).toBeFalsy();
+    expect(button('pause').props.disabled).toBeFalsy();
+    await act(async () => { button('pause').props.onPress(); });
+    expect(pauseDownload).toHaveBeenCalledWith('one');
+  },
+);
+
 it('retries failed downloads and exposes action errors', async () => {
   (useApp as jest.Mock).mockReturnValue({ mode: 'drive', items: [{ ...item, downloadStatus: 'error' }], refresh });
   (startDownload as jest.Mock).mockRejectedValue(new Error('offline'));

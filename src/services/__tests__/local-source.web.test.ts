@@ -141,6 +141,25 @@ test('materializes a linked file and revokes its object URL when the folder is d
   } finally { URL.createObjectURL = oldCreate; URL.revokeObjectURL = oldRevoke; }
 });
 
+test('opens the current contents when a linked file changes at the same path', async () => {
+  const oldCreate = URL.createObjectURL;
+  const oldRevoke = URL.revokeObjectURL;
+  const updated = { ...file, size: 25, lastModified: 1000 } as File;
+  fileHandle.getFile.mockResolvedValueOnce(file).mockResolvedValueOnce(updated);
+  URL.createObjectURL = jest.fn().mockReturnValueOnce('blob:old').mockReturnValueOnce('blob:new');
+  URL.revokeObjectURL = jest.fn();
+  const item = { localUri: linkedFileUri(source.id, file.name) } as LibraryItem;
+  try {
+    await expect(materializeLocalItem(item)).resolves.toBe('blob:old');
+    await expect(materializeLocalItem(item)).resolves.toBe('blob:new');
+    expect(URL.createObjectURL).toHaveBeenLastCalledWith(updated);
+    expect(URL.revokeObjectURL).not.toHaveBeenCalled();
+    await disconnectLocalSource(source);
+    expect(URL.revokeObjectURL).toHaveBeenCalledWith('blob:old');
+    expect(URL.revokeObjectURL).toHaveBeenCalledWith('blob:new');
+  } finally { URL.createObjectURL = oldCreate; URL.revokeObjectURL = oldRevoke; }
+});
+
 test('leaves the library untouched when the directory picker is cancelled', async () => {
   const previousWindow = global.window;
   Object.defineProperty(global, 'window', { configurable: true, value: {

@@ -23,7 +23,10 @@ export default function DownloadsScreen() {
     setBusy({ id, action });
     try { await task(); }
     catch (caught) { setActionError(t('downloadActionFailed', { message: caught instanceof Error ? caught.message : String(caught) })); }
-    finally { await refresh().catch(() => undefined); setBusy(null); }
+    finally {
+      await refresh().catch(() => undefined);
+      setBusy((current) => current?.id === id && current.action === action ? null : current);
+    }
   };
   return <Screen><FlatList data={downloads} keyExtractor={(item) => item.id} contentContainerStyle={downloads.length ? styles.list : styles.emptyList}
     ListHeaderComponent={actionError ? <View accessibilityLiveRegion="assertive" accessibilityRole="alert" style={[styles.error, { backgroundColor: colors.surface, borderColor: colors.danger }]}>
@@ -70,7 +73,7 @@ export default function DownloadsScreen() {
           <View style={styles.actions}>
             {item.downloadStatus === 'ready' ? <Button danger disabled={Boolean(busy) && !itemBusy} loading={itemBusy} onPress={() => confirmAction(t('removeDownloadTitle'), t('removeDownloadHint'), t('cancel'), t('removeDownload'), () => void runAction(item.id, 'remove', () => removeDownload(item)), true)}>{t('removeDownload')}</Button> :
               item.downloadStatus === 'error' ? <Button disabled={Boolean(busy) && !itemBusy} loading={itemBusy} onPress={() => void runAction(item.id, 'retry', () => startDownload(item, () => void refresh().catch(() => undefined)))}>{t('retry')}</Button> :
-              item.downloadStatus === 'downloading' ? <Button disabled={Boolean(busy) && !itemBusy} loading={itemBusy} secondary onPress={() => void runAction(item.id, 'pause', () => pauseDownload(item.id))}>{t('pause')}</Button> :
+              item.downloadStatus === 'downloading' ? <Button disabled={Boolean(busy) && !itemBusy} loading={itemBusy && busy?.action === 'pause'} secondary onPress={() => void runAction(item.id, 'pause', () => pauseDownload(item.id))}>{t('pause')}</Button> :
               item.downloadStatus === 'paused' ? <><Button disabled={Boolean(busy)} loading={busy?.id === item.id && busy.action === 'resume'} onPress={() => void runAction(item.id, 'resume', () => resumeDownload(item, () => void refresh().catch(() => undefined)))}>{t('resume')}</Button><Button danger disabled={Boolean(busy)} loading={busy?.id === item.id && busy.action === 'cancel'} onPress={() => void runAction(item.id, 'cancel', () => cancelDownload(item.id))}>{t('cancel')}</Button></> : null}
           </View>
         </View>

@@ -65,32 +65,40 @@ export function AppProvider({ children }: PropsWithChildren) {
   const [items, setItems] = useState<LibraryItem[]>([]);
   const [sources, setSources] = useState<ContentSourceRecord[]>([]);
   const modeRef = useRef<LibraryMode | null>(null);
+  const modeGeneration = useRef(0);
   const enrichingMetadata = useRef(false);
   const attemptedMetadata = useRef(new Set<string>());
 
   const refresh = useCallback(async (filter: LibraryFilter = {}) => {
     const activeMode = modeRef.current;
-    setItems(activeMode ? (await listLibrary(filter)).filter((item) => sourceMatchesLibraryMode(item.sourceKind, activeMode)) : []);
+    const generation = modeGeneration.current;
+    const nextItems = activeMode ? (await listLibrary(filter)).filter((item) => sourceMatchesLibraryMode(item.sourceKind, activeMode)) : [];
+    if (generation === modeGeneration.current) setItems(nextItems);
   }, []);
 
   const refreshSources = useCallback(async () => {
     const activeMode = modeRef.current;
-    setSources(activeMode ? (await listSources()).filter((source) => sourceMatchesLibraryMode(source.kind, activeMode)) : []);
+    const generation = modeGeneration.current;
+    const nextSources = activeMode ? (await listSources()).filter((source) => sourceMatchesLibraryMode(source.kind, activeMode)) : [];
+    if (generation === modeGeneration.current) setSources(nextSources);
   }, []);
 
   const loadModeState = useCallback(async (activeMode: LibraryMode | null) => {
+    const generation = modeGeneration.current;
     if (!activeMode) {
       setItems([]);
       setSources([]);
       return;
     }
     const [nextItems, nextSources] = await Promise.all([listLibrary(), listSources()]);
+    if (generation !== modeGeneration.current) return;
     setItems(nextItems.filter((item) => sourceMatchesLibraryMode(item.sourceKind, activeMode)));
     setSources(nextSources.filter((source) => sourceMatchesLibraryMode(source.kind, activeMode)));
   }, []);
 
   const activateMode = useCallback(async (nextMode: LibraryMode) => {
     await setSetting('libraryMode', nextMode);
+    modeGeneration.current += 1;
     modeRef.current = nextMode;
     setItems([]);
     setSources([]);

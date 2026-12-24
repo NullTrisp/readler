@@ -96,6 +96,33 @@ test('keeps Drive and local sources isolated when switching modes and syncing', 
   await act(async () => renderer.unmount());
 });
 
+test('discards library and source refreshes that finish after a mode switch', async () => {
+  const drive = { id: 'drive', kind: 'drive' };
+  const local = { id: 'local', kind: 'web-import' };
+  const driveBook = { id: 'drive-book', sourceKind: 'drive', localUri: null };
+  const localBook = { id: 'local-book', sourceKind: 'web-import', localUri: null };
+  (getSetting as jest.Mock).mockResolvedValue('drive');
+  (listSources as jest.Mock).mockResolvedValue([drive, local]);
+  (listLibrary as jest.Mock).mockResolvedValue([driveBook, localBook]);
+  let renderer!: ReactTestRenderer;
+  await act(async () => { renderer = create(<AppProvider><Consumer /></AppProvider>); });
+
+  let finishItems!: (items: typeof driveBook[]) => void;
+  let finishSources!: (sources: typeof drive[]) => void;
+  (listLibrary as jest.Mock).mockReturnValueOnce(new Promise((resolve) => { finishItems = resolve; }));
+  (listSources as jest.Mock).mockReturnValueOnce(new Promise((resolve) => { finishSources = resolve; }));
+  let refreshItems!: Promise<void>;
+  let refreshSources!: Promise<void>;
+  await act(async () => { refreshItems = app.refresh(); refreshSources = app.refreshSources(); });
+  await act(async () => { await app.changeLibraryMode('local'); });
+  expect(app.items).toEqual([localBook]);
+  expect(app.sources).toEqual([local]);
+  await act(async () => { finishItems([driveBook]); finishSources([drive]); await Promise.all([refreshItems, refreshSources]); });
+  expect(app.items).toEqual([localBook]);
+  expect(app.sources).toEqual([local]);
+  await act(async () => renderer.unmount());
+});
+
 test('exposes an import error and clears loading state', async () => {
   (importLocalFiles as jest.Mock).mockRejectedValue(new Error('storage unavailable'));
   let renderer!: ReactTestRenderer;
