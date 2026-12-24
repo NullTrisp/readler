@@ -1,7 +1,11 @@
 import React from 'react';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 import ReaderScreen from '../reader';
-import { getLibraryItem, getProgress, getSetting, listBookmarks, saveProgress, setSetting, toggleBookmark } from '@/data/repository';
+import { getLibraryItem, getProgress, getSetting, listBookmarks, saveProgress, setSetting, toggleBookmark, updateItemMetadata } from '@/data/repository';
+import { confirmAction } from '@/components/readler-ui';
+import { router } from 'expo-router';
+import { startDownload } from '@/services/downloads';
+import { syncReadingState } from '@/services/sync';
 import { materializeLocalItem } from '@/services/local-source';
 import { useApp } from '@/state/app-provider';
 
@@ -44,6 +48,8 @@ let renderer: ReactTestRenderer;
 
 beforeEach(() => {
   jest.clearAllMocks();
+  mockNext.mockReturnValue(true);
+  mockPrevious.mockReturnValue(true);
   (globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
   (useApp as jest.Mock).mockReturnValue({ mode: 'local', ready: true, items: [book], sources: [], refresh });
   (getLibraryItem as jest.Mock).mockResolvedValue(book);
@@ -105,4 +111,36 @@ it('does not open a book from the inactive library', async () => {
   await mount();
   expect(JSON.stringify(renderer.toJSON())).toContain('inactiveLibraryItem');
   expect(materializeLocalItem).not.toHaveBeenCalled();
+});
+
+it('confirms and downloads the next Drive book when the reader reaches its end', async () => {
+  jest.useFakeTimers();
+  const driveBook = { ...book, sourceKind: 'drive', sourceId: 'drive', relativePath: 'Book.cbz' };
+  const nextBook = { ...driveBook, id: 'two', title: 'Book 2', relativePath: 'Book 2.cbz', localUri: null };
+  const drive = { id: 'drive', kind: 'drive' };
+  (useApp as jest.Mock).mockReturnValue({ mode: 'drive', ready: true, items: [driveBook, nextBook], sources: [drive], refresh });
+  (getLibraryItem as jest.Mock).mockResolvedValue(driveBook);
+  (startDownload as jest.Mock).mockResolvedValue(undefined);
+  (syncReadingState as jest.Mock).mockResolvedValue(undefined);
+  mockNext.mockReturnValue(false);
+  await mount();
+  await act(async () => { control('next').props.onPress(); });
+  expect(confirmAction).toHaveBeenCalledWith('openNextBookTitle', 'openAdjacentBookDownloadHint', 'cancel', 'openBook', expect.any(Function));
+  await act(async () => { (confirmAction as jest.Mock).mock.calls[0][4](); });
+  expect(saveProgress).toHaveBeenCalledWith(driveBook, locator, 0.3);
+  expect(startDownload).toHaveBeenCalledWith(nextBook);
+  expect(router.replace).toHaveBeenCalledWith({ pathname: '/reader', params: { id: 'two' } });
+});
+
+it('updates extracted metadata and can hide and restore the reader controls', async () => {
+  (updateItemMetadata as jest.Mock).mockResolvedValue(undefined);
+  await mount();
+  const reader = renderer.root.findByType('cbz-reader' as unknown as React.ElementType);
+  await act(async () => { reader.props.onMetadata({ title: 'Updated' }); });
+  expect(updateItemMetadata).toHaveBeenCalledWith('one', { title: 'Updated' });
+  expect(refresh).toHaveBeenCalled();
+  await act(async () => { reader.props.onToggleControls(); });
+  expect(renderer.root.findAllByType('pressable' as unknown as React.ElementType)).toHaveLength(0);
+  await act(async () => { reader.props.onToggleControls(); });
+  expect(control('back')).toBeDefined();
 });

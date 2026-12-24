@@ -67,3 +67,19 @@ it('lets readers change sort, status, series, and language filters', async () =>
 it('deduplicates and sorts available metadata values', () => {
   expect(uniqueMetadata([' Z ', null, 'A', '', 'A'])).toEqual(['A', 'Z']);
 });
+
+it('refreshes memoized book cards when visible reading or download state changes', () => {
+  const item = { id: 'one', updatedAt: '2026', localUri: null, downloadStatus: 'none', downloadProgress: 0,
+    status: 'unread', progress: 0 } as LibraryItem;
+  const props = { item, width: 160, sourceName: 'Library', showPath: false, opening: false, disabled: false, onPress: jest.fn() };
+  const compare = (BookCard as unknown as { compare: (previous: typeof props, next: typeof props) => boolean }).compare;
+  expect(compare(props, { ...props, item: { ...item } })).toBe(true);
+  for (const change of [
+    { id: 'two' }, { updatedAt: '2027' }, { localUri: 'file://book' }, { downloadStatus: 'ready' },
+    { downloadProgress: 0.5 }, { status: 'reading' }, { progress: 0.5 },
+  ]) expect(compare(props, { ...props, item: { ...item, ...change } as LibraryItem })).toBe(false);
+  for (const change of [
+    { width: 200 }, { sourceName: 'Drive' }, { showPath: true }, { opening: true },
+    { disabled: true }, { onPress: jest.fn() },
+  ]) expect(compare(props, { ...props, ...change })).toBe(false);
+});
