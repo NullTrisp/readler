@@ -91,6 +91,29 @@ describe('library item scans', () => {
     expect(args[15]).toBe(0);
     expect(args[20]).toBeNull();
   });
+
+  it('uses newly extracted metadata and cover when the fingerprint is unchanged', async () => {
+    database.getFirstAsync.mockResolvedValue(existing);
+    await replaceSourceItems(source, [{ ...scanItem, title: '  Fresh title  ', author: 'New writer',
+      subjects: [' Sci-fi ', '', 'Sci-fi'], pageCount: 48, metadataExtracted: true,
+      coverExtractionVersion: 2, coverUri: 'file://new-cover.jpg' }]);
+    const [, ...args] = libraryUpsert();
+    expect(args[5]).toBe('Fresh title');
+    expect(args[6]).toBe('New writer');
+    expect(args[12]).toBe('["Sci-fi"]');
+    expect(args[13]).toBe(48);
+    expect(args[14]).toBe(1);
+    expect(args[15]).toBe(2);
+    expect(args[20]).toBe('file://new-cover.jpg');
+  });
+
+  it('retains the existing cover and local file when an unchanged scan omits them', async () => {
+    database.getFirstAsync.mockResolvedValue(existing);
+    await replaceSourceItems(source, [{ ...scanItem, localUri: null }]);
+    const [, ...args] = libraryUpsert();
+    expect(args[20]).toBe('file://cover.jpg');
+    expect(args[21]).toBe('file://issue.cbz');
+  });
 });
 
 describe('metadata updates and search', () => {
@@ -169,6 +192,30 @@ describe('metadata updates and search', () => {
     expect(sql).toContain('CAST(i.page_count AS TEXT) LIKE ?');
     expect(args).toHaveLength(10);
     expect(args).toEqual(Array(10).fill('%adventure%'));
+  });
+
+  it('applies all library filters together and normalizes folder separators', async () => {
+    await listLibrary({ format: 'epub', sourceKind: 'drive', status: 'reading', folder: 'Shelf/',
+      author: 'Ada', series: 'Stories', language: 'es', subject: 'History' });
+    const [sql, args] = database.getAllAsync.mock.calls[0];
+    expect(sql).toContain('i.format = ?');
+    expect(sql).toContain('s.kind = ?');
+    expect(sql).toContain('i.subjects_json LIKE ?');
+    expect(args).toEqual(['epub', 'drive', 'reading', 'Shelf/%', 'Ada', 'Stories', 'es', '%"History"%']);
+  });
+
+  it('normalizes metadata updates and permits clearing optional fields', async () => {
+    await updateItemMetadata('item-1', { title: '   ', author: ' Ada ', series: '', seriesNumber: null,
+      publisher: ' Press ', publishedAt: null, language: ' es ', subjects: [' Art ', 'Art', ''],
+      pageCount: null, coverUri: '', metadataExtracted: false, coverExtractionVersion: -2 });
+    const [sql, ...args] = database.runAsync.mock.calls[0];
+    expect(sql).not.toContain('title=?');
+    expect(args.slice(0, 11)).toEqual(['Ada', null, null, 'Press', null, 'es', '["Art"]', null, null, 0, 0]);
+  });
+
+  it('does not write when an update has no effective fields', async () => {
+    await updateItemMetadata('item-1', { title: '  ' });
+    expect(database.runAsync).not.toHaveBeenCalled();
   });
 });
 
