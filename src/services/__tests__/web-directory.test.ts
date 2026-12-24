@@ -1,6 +1,7 @@
 import {
   directoryRootRef,
   getLinkedBrowserFile,
+  isLinkedDirectory,
   linkedFileUri,
   parseLinkedFileUri,
   scanBrowserDirectory,
@@ -56,5 +57,22 @@ describe('linked browser directories', () => {
     expect(parseLinkedFileUri(uri)).toEqual({ sourceId: 'source-1', relativePath: 'The Flash (2023)/Issue #1.cbz' });
     await expect(getLinkedBrowserFile(root, uri)).resolves.toBe(await comic.getFile());
     expect(directoryRootRef('source-1')).toBe('readler-directory:source-1');
+  });
+
+  it('rejects invalid and unavailable linked files', async () => {
+    expect(() => parseLinkedFileUri('other:source/file.cbz')).toThrow('reference is invalid');
+    expect(() => parseLinkedFileUri('readler-file:/file.cbz')).toThrow('reference is invalid');
+    await expect(getLinkedBrowserFile(root, linkedFileUri('source-1', ''))).rejects.toThrow('path is invalid');
+    await expect(getLinkedBrowserFile(root, linkedFileUri('source-1', 'missing/book.cbz'))).rejects.toThrow('Directory not found');
+    await expect(getLinkedBrowserFile(root, linkedFileUri('source-1', 'missing.cbz'))).rejects.toThrow('File not found');
+  });
+
+  it('identifies directory references and preserves encoded source identifiers', () => {
+    expect(isLinkedDirectory(directoryRootRef('source'))).toBe(true);
+    expect(isLinkedDirectory(null)).toBe(false);
+    expect(isLinkedDirectory('another-source')).toBe(false);
+    expect(parseLinkedFileUri(linkedFileUri('source/á', 'A #1.cbz'))).toEqual({
+      sourceId: 'source/á', relativePath: 'A #1.cbz',
+    });
   });
 });

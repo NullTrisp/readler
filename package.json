@@ -69,7 +69,7 @@
     "build": "npm run web:export",
     "lint": "expo lint",
     "typecheck": "tsc --noEmit",
-    "test": "jest --runInBand",
+    "test": "node --experimental-vm-modules ./node_modules/jest/bin/jest.js --runInBand",
     "doctor": "npx expo-doctor",
     "postinstall": "node scripts/patch-query-string.js"
   },
