@@ -82,6 +82,14 @@
   },
   "private": true,
   "overrides": {
+    "zod": "^4.6.6",
+    "@react-native/community-cli-plugin": {
+      "metro": "0.84.6",
+      "metro-config": "0.84.6"
+    },
+    "@react-native/metro-config": {
+      "metro-config": "0.84.6"
+    },
     "epubjs": {
       "@xmldom/xmldom": "^0.8.15"
     },
