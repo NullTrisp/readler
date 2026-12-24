@@ -2,9 +2,10 @@ import React from 'react';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
 import { AppProvider, useApp } from '../app-provider';
-import { connectDriveFolder } from '@/services/drive';
+import { connectDriveFolder, scanDriveSource, signOutDrive } from '@/services/drive';
 import { syncReadingState } from '@/services/sync';
-import { getSetting, listLibrary, listSources, setSetting } from '@/data/repository';
+import { getSetting, listLibrary, listSources, removeSource, setSetting } from '@/data/repository';
+import { importLocalFiles, linkAndroidFolder, scanLocalSource } from '@/services/local-source';
 
 jest.mock('expo-router', () => ({ useRouter: () => ({ replace: mockReplace }) }));
 jest.mock('@/data/database', () => ({ getDatabase: jest.fn().mockResolvedValue({}) }));
@@ -53,5 +54,54 @@ test('activates the connected Drive library even when the initial sync fails', a
   expect(setSetting).toHaveBeenCalledWith('libraryMode', 'drive');
   expect(mockReplace).toHaveBeenCalledWith('/');
   expect(app.error).toBe('syncDeferred');
+  await act(async () => renderer.unmount());
+});
+
+test('activates local mode after a successful import and ignores a cancelled folder picker', async () => {
+  (linkAndroidFolder as jest.Mock).mockResolvedValue(null);
+  (importLocalFiles as jest.Mock).mockResolvedValue({ id: 'local', kind: 'web-import' });
+  let renderer!: ReactTestRenderer;
+  await act(async () => { renderer = create(<AppProvider><Consumer /></AppProvider>); });
+  await act(async () => { expect(await app.linkFolder()).toBe(false); });
+  expect(app.mode).toBeNull();
+  await act(async () => { expect(await app.importFiles()).toBe(true); });
+  expect(app.mode).toBe('local');
+  expect(setSetting).toHaveBeenCalledWith('onboardingComplete', 'true');
+  expect(setSetting).toHaveBeenCalledWith('libraryMode', 'local');
+  await act(async () => renderer.unmount());
+});
+
+test('keeps Drive and local sources isolated when switching modes and syncing', async () => {
+  const drive = { id: 'drive', kind: 'drive', rootRef: 'root', lastScanAt: null };
+  const local = { id: 'local', kind: 'web-import', rootRef: 'local', lastScanAt: null };
+  (getSetting as jest.Mock).mockResolvedValue('drive');
+  (listSources as jest.Mock).mockResolvedValue([drive, local]);
+  (syncReadingState as jest.Mock).mockResolvedValue(undefined);
+  let renderer!: ReactTestRenderer;
+  await act(async () => { renderer = create(<AppProvider><Consumer /></AppProvider>); });
+  expect(app.sources).toEqual([drive]);
+  await act(async () => { expect(await app.importFiles()).toBe(false); await app.sync(); });
+  expect(importLocalFiles).not.toHaveBeenCalled();
+  expect(scanDriveSource).toHaveBeenCalledWith(drive);
+  expect(syncReadingState).toHaveBeenCalledWith(drive);
+  await act(async () => { await app.changeLibraryMode('local'); });
+  expect(app.sources).toEqual([local]);
+  await act(async () => { await app.sync(); await app.disconnectSource(drive as never); });
+  expect(scanLocalSource).toHaveBeenCalledWith(local);
+  expect(signOutDrive).not.toHaveBeenCalled();
+  expect(removeSource).not.toHaveBeenCalled();
+  expect(mockReplace).toHaveBeenCalledWith('/(tabs)');
+  await act(async () => renderer.unmount());
+});
+
+test('exposes an import error and clears loading state', async () => {
+  (importLocalFiles as jest.Mock).mockRejectedValue(new Error('storage unavailable'));
+  let renderer!: ReactTestRenderer;
+  await act(async () => { renderer = create(<AppProvider><Consumer /></AppProvider>); });
+  await act(async () => { await expect(app.importFiles()).rejects.toThrow('storage unavailable'); });
+  expect(app.error).toBe('storage unavailable');
+  expect(app.loading).toBe(false);
+  await act(async () => { app.clearError(); });
+  expect(app.error).toBeNull();
   await act(async () => renderer.unmount());
 });
