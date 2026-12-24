@@ -90,7 +90,8 @@ Purpose: scan, filter, and open books from the active library mode.
 Purpose: make Drive items available offline and manage their lifecycle.
 
 - This destination exists only in Drive mode (and as an empty preview before a mode is selected). Local books are already local and never appear as Drive downloads.
-- Each row shows format, title, state, progress when active, and the single most relevant action.
+- Group downloads by source and relative folder path in collapsible sections, collapsed by default. Show counts and active or failed downloads on each folder.
+- Each row shows cover or format placeholder, title, reading status and percentage, download state and progress when active, and the relevant actions.
 - Supported states are queued, downloading, paused, ready, and error.
 - Ready items open directly and can be removed from offline storage without removing the source book or reading state.
 - Pausing, resuming, retrying, cancelling, and removing must update visible state immediately or show an in-progress state.

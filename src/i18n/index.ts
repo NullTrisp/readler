@@ -6,6 +6,10 @@ const resources = {
   en: {
     translation: {
       appName: 'Readler', library: 'Library', downloads: 'Downloads', settings: 'Settings',
+      rootFolder: 'Root folder', expand: 'Expand', collapse: 'Collapse',
+      downloadCount_one: '{{count}} download', downloadCount_other: '{{count}} downloads',
+      activeDownloadCount_one: '{{count}} active', activeDownloadCount_other: '{{count}} active',
+      failedDownloadCount_one: '{{count}} failed', failedDownloadCount_other: '{{count}} failed',
       search: 'Search your library', all: 'All', format: 'Format', unread: 'Unread', reading: 'Reading', finished: 'Finished',
       folders: 'Folders', positionSlider: 'Reading position',
       emptyLibrary: 'Your library is empty', emptyLibraryHint: 'Choose local files or Google Drive whenever you are ready.',
@@ -74,6 +78,10 @@ const resources = {
   es: {
     translation: {
       appName: 'Readler', library: 'Biblioteca', downloads: 'Descargas', settings: 'Ajustes',
+      rootFolder: 'Carpeta raíz', expand: 'Expandir', collapse: 'Contraer',
+      downloadCount_one: '{{count}} descarga', downloadCount_other: '{{count}} descargas',
+      activeDownloadCount_one: '{{count}} activa', activeDownloadCount_other: '{{count}} activas',
+      failedDownloadCount_one: '{{count}} fallida', failedDownloadCount_other: '{{count}} fallidas',
       search: 'Buscar en tu biblioteca', all: 'Todo', format: 'Formato', unread: 'Sin leer', reading: 'Leyendo', finished: 'Terminado',
       folders: 'Carpetas', positionSlider: 'Posición de lectura',
       emptyLibrary: 'Tu biblioteca está vacía', emptyLibraryHint: 'Elige archivos locales o Google Drive cuando quieras.',
