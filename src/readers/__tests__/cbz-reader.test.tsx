@@ -16,6 +16,7 @@ const mockExistingDirectories = new Set<string>();
 jest.mock('react', () => ({
   ...jest.requireActual('react'),
   forwardRef: (render: unknown) => ({ render }),
+  memo: (component: unknown) => component,
   useState: (...args: unknown[]) => mockUseState(...args),
   useEffect: (...args: unknown[]) => mockUseEffect(...args),
   useMemo: (factory: () => unknown) => mockUseMemo(factory),
@@ -174,7 +175,7 @@ it('extracts nested image pages, reads ComicInfo, and clears the cache on cleanu
     `${nestedUri}/page2.jpg`,
     `${nestedUri}/page10.jpg`,
   ]);
-  expect(onMetadata).toHaveBeenCalledWith(expect.objectContaining({ coverUri: `${nestedUri}/cover.webp`, title: 'Test comic' }));
+  expect(onMetadata).toHaveBeenCalledWith(expect.objectContaining({ pageCount: 3, title: 'Test comic' }));
   expect(mockExistingDirectories.has(rootUri)).toBe(true);
 
   cleanup?.();
@@ -217,6 +218,7 @@ it('moves through pages, seeks by progress, and blocks navigation at the ends', 
 });
 
 it('wires a horizontal swipe to page navigation and a tap to reader controls', () => {
+  jest.useFakeTimers();
   const { tree, onLocation, onToggleControls } = renderWithState([['one.jpg', 'two.jpg'], null, 0]);
   const pageElement = (tree as { props: { children: { type: (props: Record<string, unknown>) => unknown; props: Record<string, unknown> } } }).props.children;
   const zoomableTree = pageElement.type(pageElement.props) as { props: { children: unknown; gesture: unknown } };
@@ -229,10 +231,12 @@ it('wires a horizontal swipe to page navigation and a tap to reader controls', (
   swipe?.['handler:onEnd']({ translationX: -80, velocityX: -100 });
   swipe?.['handler:onEnd']({ translationX: 30, velocityX: 200 });
   swipe?.['handler:onEnd']({ translationX: 80, velocityX: 100 });
-  tap?.['handler:onEnd']();
+  tap?.['handler:onEnd']({ x: 100, y: 200 }, true);
+  jest.advanceTimersByTime(300);
 
   expect(onLocation).toHaveBeenCalledWith({ kind: 'page', index: 2, total: 2 }, 1);
   expect(onToggleControls).toHaveBeenCalledTimes(1);
+  jest.useRealTimers();
   expect(zoomableTree.props.children).toBeDefined();
 });
 
@@ -241,9 +245,9 @@ it('runs pinch, pan, and double-tap gesture handlers', () => {
   const pageElement = (tree as { props: { children: { type: (props: Record<string, unknown>) => unknown; props: Record<string, unknown> } } }).props.children;
   pageElement.type(pageElement.props);
 
-  const [pinch, pan, , , doubleTap] = mockGestureBuilders;
-  doubleTap['handler:onEnd']({ x: 100, y: 200 });
-  doubleTap['handler:onEnd']({ x: 100, y: 200 });
+  const [pinch, pan, , tap] = mockGestureBuilders;
+  tap['handler:onEnd']({ x: 100, y: 200 }, true);
+  tap['handler:onEnd']({ x: 100, y: 200 }, true);
   pinch['handler:onUpdate']({ scale: 2 });
   pinch['handler:onFinalize']();
   pan['handler:onUpdate']({ translationX: 80, translationY: -40 });

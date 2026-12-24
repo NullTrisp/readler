@@ -1,0 +1,135 @@
+import React from 'react';
+import { act, create, type ReactTestRenderer } from 'react-test-renderer';
+import LibraryScreen from '../index';
+import { useApp } from '@/state/app-provider';
+import { getDownload } from '@/data/repository';
+import { startDownload } from '@/services/downloads';
+import { router } from 'expo-router';
+
+jest.mock('expo-router', () => ({ router: { push: jest.fn() }, useFocusEffect: jest.fn() }));
+jest.mock('react-i18next', () => ({ useTranslation: () => ({ t: (key: string) => key }) }));
+jest.mock('react-native', () => ({
+  FlatList: 'flat-list', RefreshControl: 'refresh-control', StyleSheet: { create: (styles: unknown) => styles },
+  Platform: { OS: 'ios', select: (values: Record<string, unknown>) => values.ios ?? values.native ?? values.default },
+  TurboModuleRegistry: { get: () => null, getEnforcing: () => ({}) },
+  useWindowDimensions: () => ({ width: 800, height: 900 }),
+}));
+jest.mock('@/components/library/library-cards', () => ({ BookCard: 'book-card' }));
+jest.mock('@/components/library/filter-and-sort-modal', () => ({ FilterAndSortModal: 'filters' }));
+jest.mock('@/components/library/library-header', () => ({ LibraryHeader: 'library-header', LibraryEmpty: 'library-empty' }));
+jest.mock('@/components/readler-ui', () => ({ Screen: 'screen', Button: 'button', useReadlerTheme: () => ({ primary: 'green' }) }));
+jest.mock('@/state/app-provider', () => ({ useApp: jest.fn(), canLinkFolder: true }));
+jest.mock('@/services/downloads', () => ({ startDownload: jest.fn() }));
+jest.mock('@/data/repository', () => ({ getDownload: jest.fn() }));
+
+const refresh = jest.fn();
+const sync = jest.fn();
+const book = { id: 'one', sourceId: 'local', sourceKind: 'web-import', title: 'Book One', name: 'one.cbz', format: 'cbz', relativePath: 'one.cbz', status: 'unread', localUri: 'file://one', progress: 0, subjects: [] };
+const source = { id: 'local', name: 'Local', kind: 'web-import' };
+let renderer: ReactTestRenderer;
+
+beforeEach(() => {
+  jest.clearAllMocks();
+  (globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+  refresh.mockResolvedValue(undefined);
+  sync.mockResolvedValue(undefined);
+  (useApp as jest.Mock).mockReturnValue({ items: [book], sources: [source], loading: false, error: null, refresh, sync,
+    importFiles: jest.fn(), linkFolder: jest.fn(), mode: 'local', changeLibraryMode: jest.fn(), clearError: jest.fn() });
+});
+afterEach(async () => { if (renderer) await act(async () => renderer.unmount()); });
+async function mount() { await act(async () => { renderer = create(<LibraryScreen />); }); }
+
+it('filters and searches books and restores results when search is cleared', async () => {
+  await mount();
+  const header = () => renderer.root.findByType('flat-list' as unknown as React.ElementType).props.ListHeaderComponent;
+  const list = () => renderer.root.findByType('flat-list' as unknown as React.ElementType);
+  expect(list().props.numColumns).toBe(3);
+  await act(async () => { header().props.onQueryChange('missing'); });
+  expect(list().props.data).toEqual([]);
+  expect(list().props.ListEmptyComponent.props.title).toBe('noResultsTitle');
+  await act(async () => { header().props.onQueryChange('Book One'); });
+  expect(list().props.data).toEqual([book]);
+  expect(list().props.ListHeaderComponent.props.searching).toBe(true);
+  await act(async () => { header().props.onFormatChange('pdf'); });
+  expect(list().props.data).toEqual([]);
+  await act(async () => { header().props.onFormatChange('all'); });
+  expect(list().props.data).toEqual([book]);
+});
+
+it('opens an available local book immediately', async () => {
+  await mount();
+  const list = renderer.root.findByType('flat-list' as unknown as React.ElementType);
+  const card = list.props.renderItem({ item: book });
+  await act(async () => { await card.props.onPress(book); });
+  expect(router.push).toHaveBeenCalledWith({ pathname: '/reader', params: { id: 'one' } });
+  expect(startDownload).not.toHaveBeenCalled();
+});
+
+it('downloads a Drive book before opening it', async () => {
+  const driveBook = { ...book, id: 'drive-book', sourceId: 'drive', sourceKind: 'drive', localUri: null };
+  (useApp as jest.Mock).mockReturnValue({ items: [driveBook], sources: [{ id: 'drive', name: 'Drive', kind: 'drive' }], loading: false, error: null, refresh, sync,
+    importFiles: jest.fn(), linkFolder: jest.fn(), mode: 'drive', changeLibraryMode: jest.fn(), clearError: jest.fn() });
+  (startDownload as jest.Mock).mockResolvedValue(undefined);
+  (getDownload as jest.Mock).mockResolvedValue({ status: 'ready', localUri: 'file://download' });
+  await mount();
+  const card = renderer.root.findByType('flat-list' as unknown as React.ElementType).props.renderItem({ item: driveBook });
+  await act(async () => { await card.props.onPress(driveBook); });
+  expect(startDownload).toHaveBeenCalledWith(driveBook, expect.any(Function));
+  expect(getDownload).toHaveBeenCalledWith('drive-book');
+  expect(router.push).toHaveBeenCalledWith({ pathname: '/reader', params: { id: 'drive-book' } });
+});
+
+it('shows a failure without opening a Drive book when its download fails', async () => {
+  const driveBook = { ...book, sourceId: 'drive', sourceKind: 'drive', localUri: null };
+  (useApp as jest.Mock).mockReturnValue({ items: [driveBook], sources: [{ id: 'drive', name: 'Drive', kind: 'drive' }], loading: false, error: null, refresh, sync,
+    importFiles: jest.fn(), linkFolder: jest.fn(), mode: 'drive', changeLibraryMode: jest.fn(), clearError: jest.fn() });
+  (startDownload as jest.Mock).mockRejectedValue(new Error('offline'));
+  await mount();
+  const card = renderer.root.findByType('flat-list' as unknown as React.ElementType).props.renderItem({ item: driveBook });
+  await act(async () => { await card.props.onPress(driveBook); });
+  expect(router.push).not.toHaveBeenCalled();
+  expect(renderer.root.findByType('flat-list' as unknown as React.ElementType).props.ListHeaderComponent.props.downloadNotice).toEqual({ message: 'downloadFailed', loading: false, error: true });
+});
+
+it('keeps folder navigation while changing filters and returns to root on reset', async () => {
+  const nested = { ...book, relativePath: 'Shelf/one.cbz', series: 'Saga', language: 'es' };
+  (useApp as jest.Mock).mockReturnValue({ items: [nested], sources: [source], loading: false, error: null, refresh, sync,
+    importFiles: jest.fn(), linkFolder: jest.fn(), mode: 'local', changeLibraryMode: jest.fn(), clearError: jest.fn() });
+  await mount();
+  const list = () => renderer.root.findByType('flat-list' as unknown as React.ElementType);
+  const header = () => list().props.ListHeaderComponent;
+  expect(header().props.visibleFolders).toHaveLength(1);
+  await act(async () => { header().props.onNavigate({ sourceId: 'local', path: 'Shelf' }); });
+  expect(list().props.data).toEqual([nested]);
+  const filters = () => renderer.root.findByType('filters' as unknown as React.ElementType);
+  await act(async () => { filters().props.onStatusChange('finished'); });
+  expect(list().props.ListEmptyComponent.props.body).toBe('noFilterResultsBody');
+  expect(header().props.location.path).toBe('Shelf');
+  await act(async () => { filters().props.onReset(); });
+  expect(list().props.data).toEqual([nested]);
+  await act(async () => { header().props.onFormatChange('all'); });
+  expect(header().props.location.path).toBe('');
+});
+
+it('does not open a Drive book when its download completes without a ready file', async () => {
+  const driveBook = { ...book, sourceId: 'drive', sourceKind: 'drive', localUri: null };
+  (useApp as jest.Mock).mockReturnValue({ items: [driveBook], sources: [{ id: 'drive', name: 'Drive', kind: 'drive' }], loading: false, error: null, refresh, sync,
+    importFiles: jest.fn(), linkFolder: jest.fn(), mode: 'drive', changeLibraryMode: jest.fn(), clearError: jest.fn() });
+  (startDownload as jest.Mock).mockResolvedValue(undefined);
+  (getDownload as jest.Mock).mockResolvedValue({ status: 'paused', localUri: null });
+  await mount();
+  const card = renderer.root.findByType('flat-list' as unknown as React.ElementType).props.renderItem({ item: driveBook });
+  await act(async () => { await card.props.onPress(driveBook); });
+  expect(router.push).not.toHaveBeenCalled();
+  expect(renderer.root.findByType('flat-list' as unknown as React.ElementType).props.ListHeaderComponent.props.downloadNotice).toBeNull();
+});
+
+it.each([['drive', 'emptyDriveLibraryHint'], ['local', 'emptyLocalLibraryHint'], [null, 'emptyLibraryHint']] as const)(
+  'shows the correct empty library hint for %s mode', async (mode, hint) => {
+    (useApp as jest.Mock).mockReturnValue({ items: [], sources: [], loading: false, error: null, refresh, sync,
+      importFiles: jest.fn(), linkFolder: jest.fn(), mode, changeLibraryMode: jest.fn(), clearError: jest.fn() });
+    await mount();
+    const empty = renderer.root.findByType('flat-list' as unknown as React.ElementType).props.ListEmptyComponent;
+    expect(empty.props.body).toBe(hint);
+  },
+);

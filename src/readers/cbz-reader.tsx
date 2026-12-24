@@ -1,5 +1,5 @@
 import { Directory, Paths } from 'expo-file-system';
-import { forwardRef, useCallback, useEffect, useImperativeHandle, useMemo, useState } from 'react';
+import { forwardRef, memo, useCallback, useEffect, useImperativeHandle, useMemo, useState } from 'react';
 import { ActivityIndicator, StyleSheet, View, useWindowDimensions } from 'react-native';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 import Animated, { useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated';
@@ -40,7 +40,7 @@ export const CbzReader = forwardRef<ReaderHandle, CbzProps>(function CbzReader(
     void prepareCbz(uri, itemId).then(({ pages: value, metadata }) => {
       if (!mounted) { clearCbzCache(itemId); return; }
       setNaturalPages(value);
-      onMetadata?.({ ...metadata, coverUri: value[0] ?? null });
+      onMetadata?.({ ...metadata, pageCount: value.length || null });
     }).catch((caught) => {
       if (mounted) setError(caught instanceof Error ? caught.message : String(caught));
       clearCbzCache(itemId);
@@ -105,7 +105,7 @@ async function readComicInfo(root: Directory) {
   return parseComicInfo(await comicInfo.text());
 }
 
-function ZoomablePage({ uri, width, height, onTap, onSwipe }: { uri: string; width: number; height: number; onTap(): void; onSwipe(direction: -1 | 1): void }) {
+const ZoomablePage = memo(function ZoomablePage({ uri, width, height, onTap, onSwipe }: { uri: string; width: number; height: number; onTap(): void; onSwipe(direction: -1 | 1): void }) {
   const [zoomed, setZoomed] = useState(false);
   const scale = useSharedValue(1);
   const savedScale = useSharedValue(1);
@@ -113,43 +113,60 @@ function ZoomablePage({ uri, width, height, onTap, onSwipe }: { uri: string; wid
   const translateY = useSharedValue(0);
   const savedX = useSharedValue(0);
   const savedY = useSharedValue(0);
+  const tapPending = useSharedValue(false);
+  const tapSequence = useSharedValue(0);
   const updateZoomed = (next: boolean) => { setZoomed(next); };
   const pinch = Gesture.Pinch()
     .onUpdate((event) => {
       scale.value = Math.max(1, Math.min(4, savedScale.value * event.scale));
       translateX.value = clampZoomOffset(translateX.value, width, scale.value);
       translateY.value = clampZoomOffset(translateY.value, height, scale.value);
-    }).onFinalize(() => {
+    })
+    .onFinalize(() => {
       if (scale.value < 1.01) { scale.value = 1; translateX.value = 0; translateY.value = 0; }
       savedScale.value = scale.value;
       savedX.value = translateX.value;
       savedY.value = translateY.value;
       scheduleOnRN(updateZoomed, scale.value > 1);
     });
-  const pan = Gesture.Pan().enabled(zoomed).onUpdate((event) => {
-    translateX.value = clampZoomOffset(savedX.value + event.translationX, width, scale.value);
-    translateY.value = clampZoomOffset(savedY.value + event.translationY, height, scale.value);
-  }).onFinalize(() => { savedX.value = translateX.value; savedY.value = translateY.value; });
+  const pan = Gesture.Pan().enabled(zoomed)
+    .onUpdate((event) => {
+      translateX.value = clampZoomOffset(savedX.value + event.translationX, width, scale.value);
+      translateY.value = clampZoomOffset(savedY.value + event.translationY, height, scale.value);
+    })
+    .onFinalize(() => { savedX.value = translateX.value; savedY.value = translateY.value; });
   const swipe = Gesture.Pan().enabled(!zoomed).maxPointers(1).activeOffsetX([-20, 20]).failOffsetY([-20, 20]).onEnd((event) => {
     const direction = swipeDirection(event.translationX, event.velocityX, width);
     if (direction) scheduleOnRN(onSwipe, direction);
   });
-  const tap = Gesture.Tap().maxDistance(10).onEnd(() => { scheduleOnRN(onTap); });
-  const doubleTap = Gesture.Tap().numberOfTaps(2).onEnd((event) => {
-    const next = scale.value > 1 ? 1 : 2;
-    const nextX = next > 1 ? zoomOffsetForTap(event.x, width, next) : 0;
-    const nextY = next > 1 ? zoomOffsetForTap(event.y, height, next) : 0;
-    scale.value = withTiming(next);
-    savedScale.value = next;
-    translateX.value = withTiming(nextX);
-    translateY.value = withTiming(nextY);
-    savedX.value = nextX;
-    savedY.value = nextY;
-    scheduleOnRN(updateZoomed, next > 1);
+  const tap = Gesture.Tap().maxDistance(10).onEnd((event, success) => {
+    if (!success) return;
+    const sequence = tapSequence.value + 1;
+    tapSequence.value = sequence;
+    if (tapPending.value) {
+      tapPending.value = false;
+      const next = scale.value > 1 ? 1 : 2;
+      const nextX = next > 1 ? zoomOffsetForTap(event.x, width, next) : 0;
+      const nextY = next > 1 ? zoomOffsetForTap(event.y, height, next) : 0;
+      scale.value = withTiming(next);
+      savedScale.value = next;
+      translateX.value = withTiming(nextX);
+      translateY.value = withTiming(nextY);
+      savedX.value = nextX;
+      savedY.value = nextY;
+      scheduleOnRN(updateZoomed, next > 1);
+      return;
+    }
+    tapPending.value = true;
+    setTimeout(() => {
+      if (!tapPending.value || tapSequence.value !== sequence) return;
+      tapPending.value = false;
+      scheduleOnRN(onTap);
+    }, 300);
   });
-  const gesture = Gesture.Simultaneous(pinch, Gesture.Exclusive(doubleTap, zoomed ? Gesture.Exclusive(pan, tap) : Gesture.Exclusive(swipe, tap)));
+  const gesture = Gesture.Simultaneous(pinch, zoomed ? Gesture.Exclusive(pan, tap) : Gesture.Exclusive(swipe, tap));
   const style = useAnimatedStyle(() => ({ transform: [{ translateX: translateX.value }, { translateY: translateY.value }, { scale: scale.value }] }));
   return <GestureDetector gesture={gesture}><View style={[styles.page, { width }]}><Animated.View style={[styles.imageWrap, style]}><Image source={{ uri }} style={styles.image} contentFit="contain" /></Animated.View></View></GestureDetector>;
-}
+});
 
 const styles = StyleSheet.create({ loading: { flex: 1, backgroundColor: '#080b12', alignItems: 'center', justifyContent: 'center' }, pager: { flex: 1 }, page: { flex: 1, backgroundColor: '#080b12', overflow: 'hidden' }, imageWrap: { flex: 1 }, image: { flex: 1 } });

@@ -1,6 +1,6 @@
 # Readler
 
-Readler is an offline-first reader for Android, iOS, and the web. It opens CBZ, EPUB, and PDF libraries stored on the device, in browser storage, or in a selected Google Drive folder. Reading progress and bookmarks for Drive files synchronize privately through the Google Drive `appDataFolder`.
+Readler is an offline-first reader for Android, iOS, and the web. It opens CBZ, EPUB, and PDF libraries in one exclusive mode at a time: local files or a selected Google Drive folder. Switching modes keeps the inactive library intact. Reading progress and bookmarks for Drive files synchronize privately through the Google Drive `appDataFolder`.
 
 ## Requirements
 
