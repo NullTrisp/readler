@@ -45,7 +45,7 @@ export const CbzReader = forwardRef<ReaderHandle, CbzProps>(function CbzReader(
       const metadata = comicInfo ? parseComicInfo(await comicInfo.async('text')) : {};
       if (!mounted) return;
       setNaturalPages(urls);
-      onMetadata?.({ ...metadata, coverUri: urls[0] ?? null });
+      onMetadata?.({ ...metadata, pageCount: urls.length || null });
     })().catch((caught) => mounted && setError(caught instanceof Error ? caught.message : String(caught)));
     return () => {
       mounted = false;
@@ -61,8 +61,16 @@ export const CbzReader = forwardRef<ReaderHandle, CbzProps>(function CbzReader(
   };
 
   useImperativeHandle(ref, () => ({
-    previous: () => move(index - 1),
-    next: () => move(index + 1),
+    previous: () => {
+      if (!pages.length || index <= 0) return Boolean(!pages.length);
+      move(index - 1);
+      return true;
+    },
+    next: () => {
+      if (!pages.length || index >= pages.length - 1) return Boolean(!pages.length);
+      move(index + 1);
+      return true;
+    },
     seek: (progress) => move(pageFromProgress(progress, pages.length) - 1),
   }));
 

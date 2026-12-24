@@ -1,29 +1,52 @@
 import { useRouter } from 'expo-router';
-import { createContext, type PropsWithChildren, useCallback, useContext, useEffect, useMemo, useState } from 'react';
+import { createContext, type PropsWithChildren, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { AppState, Platform } from 'react-native';
 
 import { getDatabase } from '@/data/database';
 import {
+  getSetting,
   listLibrary,
   listSources,
   removeSource,
   setSetting,
+  updateItemMetadata,
 } from '@/data/repository';
-import type { ContentSourceRecord, LibraryFilter, LibraryItem } from '@/domain/models';
+import {
+  resolveLibraryMode,
+  sourceMatchesLibraryMode,
+  type ContentSourceRecord,
+  type LibraryFilter,
+  type LibraryItem,
+  type LibraryMode,
+} from '@/domain/models';
+import { useNoticeTimeout } from '@/hooks/use-notice-timeout';
+import i18n from '@/i18n';
 import { connectDriveFolder, scanDriveSource, signOutDrive, type DriveFolder } from '@/services/drive';
-import { disconnectLocalSource, importLocalFiles, linkAndroidFolder, scanLocalSource } from '@/services/local-source';
+import { pauseDownload } from '@/services/downloads';
+import { disconnectLocalSource, importLocalFiles, linkAndroidFolder, materializeLocalItem, scanLocalSource } from '@/services/local-source';
+import { extractBookMetadata } from '@/services/book-metadata';
 import { syncReadingState } from '@/services/sync';
+import {
+  CURRENT_COVER_EXTRACTION_VERSION,
+  needsMetadataEnrichment,
+  runWithConcurrency,
+} from '@/utils/metadata-enrichment';
+
+const METADATA_CONCURRENCY = Platform.OS === 'web' ? 2 : 1;
+const REFRESH_AFTER_ITEMS = 4;
 
 interface AppContextValue {
   ready: boolean;
   loading: boolean;
   error: string | null;
+  mode: LibraryMode | null;
   items: LibraryItem[];
   sources: ContentSourceRecord[];
   refresh(filter?: LibraryFilter): Promise<void>;
   refreshSources(): Promise<void>;
-  importFiles(): Promise<void>;
-  linkFolder(): Promise<void>;
+  importFiles(): Promise<boolean>;
+  linkFolder(): Promise<boolean>;
+  changeLibraryMode(mode: LibraryMode): Promise<void>;
   connectDrive(folder: DriveFolder, accountId: string): Promise<void>;
   disconnectSource(source: ContentSourceRecord): Promise<void>;
   sync(): Promise<void>;
@@ -37,22 +60,57 @@ export function AppProvider({ children }: PropsWithChildren) {
   const [ready, setReady] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  useNoticeTimeout(error, setError);
+  const [mode, setMode] = useState<LibraryMode | null>(null);
   const [items, setItems] = useState<LibraryItem[]>([]);
   const [sources, setSources] = useState<ContentSourceRecord[]>([]);
+  const modeRef = useRef<LibraryMode | null>(null);
+  const modeGeneration = useRef(0);
+  const enrichingMetadata = useRef(false);
+  const attemptedMetadata = useRef(new Set<string>());
 
   const refresh = useCallback(async (filter: LibraryFilter = {}) => {
-    setItems(await listLibrary(filter));
+    const activeMode = modeRef.current;
+    const generation = modeGeneration.current;
+    const nextItems = activeMode ? (await listLibrary(filter)).filter((item) => sourceMatchesLibraryMode(item.sourceKind, activeMode)) : [];
+    if (generation === modeGeneration.current) setItems(nextItems);
   }, []);
 
   const refreshSources = useCallback(async () => {
-    setSources(await listSources());
+    const activeMode = modeRef.current;
+    const generation = modeGeneration.current;
+    const nextSources = activeMode ? (await listSources()).filter((source) => sourceMatchesLibraryMode(source.kind, activeMode)) : [];
+    if (generation === modeGeneration.current) setSources(nextSources);
   }, []);
 
-  const run = useCallback(async (operation: () => Promise<void>) => {
+  const loadModeState = useCallback(async (activeMode: LibraryMode | null) => {
+    const generation = modeGeneration.current;
+    if (!activeMode) {
+      setItems([]);
+      setSources([]);
+      return;
+    }
+    const [nextItems, nextSources] = await Promise.all([listLibrary(), listSources()]);
+    if (generation !== modeGeneration.current) return;
+    setItems(nextItems.filter((item) => sourceMatchesLibraryMode(item.sourceKind, activeMode)));
+    setSources(nextSources.filter((source) => sourceMatchesLibraryMode(source.kind, activeMode)));
+  }, []);
+
+  const activateMode = useCallback(async (nextMode: LibraryMode) => {
+    await setSetting('libraryMode', nextMode);
+    modeGeneration.current += 1;
+    modeRef.current = nextMode;
+    setItems([]);
+    setSources([]);
+    setMode(nextMode);
+    await loadModeState(nextMode);
+  }, [loadModeState]);
+
+  const run = useCallback(async <T,>(operation: () => Promise<T>) => {
     setLoading(true);
     setError(null);
     try {
-      await operation();
+      return await operation();
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : String(caught));
       throw caught;
@@ -64,10 +122,59 @@ export function AppProvider({ children }: PropsWithChildren) {
   useEffect(() => {
     void (async () => {
       await getDatabase();
-      await Promise.all([refresh(), refreshSources()]);
+      const [storedMode, allSources] = await Promise.all([getSetting('libraryMode'), listSources()]);
+      const activeMode = resolveLibraryMode(storedMode, allSources);
+      if (activeMode && activeMode !== storedMode) await setSetting('libraryMode', activeMode);
+      modeRef.current = activeMode;
+      setMode(activeMode);
+      setSources(allSources.filter((source) => sourceMatchesLibraryMode(source.kind, activeMode)));
+      setItems(activeMode
+        ? (await listLibrary()).filter((item) => sourceMatchesLibraryMode(item.sourceKind, activeMode))
+        : []);
       setReady(true);
     })();
-  }, [refresh, refreshSources]);
+  }, []);
+
+  useEffect(() => {
+    if (!ready || enrichingMetadata.current) return;
+    const pending = items.filter((item) => needsMetadataEnrichment(item) && !attemptedMetadata.current.has(
+      `${item.id}|${item.size ?? ''}|${item.modifiedAt ?? ''}`,
+    ));
+    if (!pending.length) return;
+
+    enrichingMetadata.current = true;
+    void (async () => {
+      let completed = 0;
+      let refreshQueue = Promise.resolve();
+      await runWithConcurrency(pending, METADATA_CONCURRENCY, async (item) => {
+        const attemptKey = `${item.id}|${item.size ?? ''}|${item.modifiedAt ?? ''}`;
+        try {
+          const uri = Platform.OS === 'web' ? await materializeLocalItem(item) : item.localUri;
+          const metadata = await extractBookMetadata(item, uri);
+          await updateItemMetadata(item.id, {
+            ...metadata,
+            metadataExtracted: true,
+            coverExtractionVersion: CURRENT_COVER_EXTRACTION_VERSION,
+          }, {
+            providerKey: item.providerKey,
+            size: item.size,
+            modifiedAt: item.modifiedAt,
+          });
+        } catch {
+          // Metadata is optional. Avoid a retry loop for one damaged or temporarily unavailable
+          // file, but allow another attempt after restart or when its source fingerprint changes.
+          attemptedMetadata.current.add(attemptKey);
+        }
+        completed += 1;
+        if (completed % REFRESH_AFTER_ITEMS === 0) {
+          refreshQueue = refreshQueue.then(() => refresh()).catch(() => undefined);
+          await refreshQueue;
+        }
+      });
+      await refreshQueue;
+      await refresh();
+    })().finally(() => { enrichingMetadata.current = false; });
+  }, [items, ready, refresh]);
 
   useEffect(() => {
     const subscription = AppState.addEventListener('change', (state) => {
@@ -84,37 +191,65 @@ export function AppProvider({ children }: PropsWithChildren) {
     return () => subscription.remove();
   }, [refresh, refreshSources, sources]);
 
+  const changeLibraryMode = useCallback(
+    (nextMode: LibraryMode) => run(async () => {
+      if (modeRef.current === nextMode) return;
+      if (modeRef.current === 'drive' && nextMode === 'local') {
+        await Promise.all(items.filter((item) => item.downloadStatus === 'downloading').map((item) => pauseDownload(item.id)));
+      }
+      await activateMode(nextMode);
+      router.replace('/(tabs)');
+    }),
+    [activateMode, items, router, run],
+  );
+
   const importFiles = useCallback(
-    () => run(async () => { await importLocalFiles(); await setSetting('onboardingComplete', 'true'); await Promise.all([refresh(), refreshSources()]); }),
-    [refresh, refreshSources, run],
+    () => run(async () => {
+      if (modeRef.current === 'drive') return false;
+      const source = await importLocalFiles();
+      if (!source) return false;
+      await setSetting('onboardingComplete', 'true');
+      await activateMode('local');
+      return true;
+    }),
+    [activateMode, run],
   );
 
   const linkFolder = useCallback(
-    () => run(async () => { await linkAndroidFolder(); await setSetting('onboardingComplete', 'true'); await Promise.all([refresh(), refreshSources()]); }),
-    [refresh, refreshSources, run],
+    () => run(async () => {
+      if (modeRef.current === 'drive') return false;
+      const source = await linkAndroidFolder();
+      if (!source) return false;
+      await setSetting('onboardingComplete', 'true');
+      await activateMode('local');
+      return true;
+    }),
+    [activateMode, run],
   );
 
   const connectDrive = useCallback(
     (folder: DriveFolder, accountId: string) => run(async () => {
-      const existing = sources.find((source) => source.kind === 'drive');
+      if (modeRef.current === 'local') return;
+      const existing = (await listSources()).find((source) => source.kind === 'drive');
       if (existing) await removeSource(existing.id);
       const source = await connectDriveFolder(folder, accountId);
       await setSetting('onboardingComplete', 'true');
-      await syncReadingState(source);
-      await Promise.all([refresh(), refreshSources()]);
+      await activateMode('drive');
       router.replace('/');
+      void syncReadingState(source).catch(() => setError(i18n.t('syncDeferred')));
     }),
-    [refresh, refreshSources, router, run, sources],
+    [activateMode, router, run],
   );
 
   const disconnectSource = useCallback(
     (source: ContentSourceRecord) => run(async () => {
+      if (!sourceMatchesLibraryMode(source.kind, modeRef.current)) return;
       if (source.kind === 'drive') await signOutDrive(false);
       else await disconnectLocalSource(source);
       await removeSource(source.id);
-      await Promise.all([refresh(), refreshSources()]);
+      await loadModeState(modeRef.current);
     }),
-    [refresh, refreshSources, run],
+    [loadModeState, run],
   );
 
   const sync = useCallback(
@@ -129,15 +264,15 @@ export function AppProvider({ children }: PropsWithChildren) {
           await scanLocalSource(source);
         }
       }
-      await refresh();
+      await Promise.all([refresh(), refreshSources()]);
     }),
-    [refresh, run, sources],
+    [refresh, refreshSources, run, sources],
   );
 
   const value = useMemo<AppContextValue>(() => ({
-    ready, loading, error, items, sources, refresh, refreshSources, importFiles,
-    linkFolder, connectDrive, disconnectSource, sync, clearError: () => setError(null),
-  }), [ready, loading, error, items, sources, refresh, refreshSources, importFiles, linkFolder, connectDrive, disconnectSource, sync]);
+    ready, loading, error, mode, items, sources, refresh, refreshSources, importFiles,
+    linkFolder, changeLibraryMode, connectDrive, disconnectSource, sync, clearError: () => setError(null),
+  }), [ready, loading, error, mode, items, sources, refresh, refreshSources, importFiles, linkFolder, changeLibraryMode, connectDrive, disconnectSource, sync]);
 
   return <AppContext.Provider value={value}>{children}</AppContext.Provider>;
 }

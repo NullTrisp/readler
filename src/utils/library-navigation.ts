@@ -1,5 +1,5 @@
-export function handleLibraryBack(folder: string, resetFolder: () => void): boolean {
-  if (folder === 'all') return false;
-  resetFolder();
+export function handleLibraryBack(isInsideFolder: boolean, goUp: () => void): boolean {
+  if (!isInsideFolder) return false;
+  goUp();
   return true;
 }

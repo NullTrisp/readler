@@ -1,17 +1,17 @@
 import { handleLibraryBack } from '../library-navigation';
 
 describe('handleLibraryBack', () => {
-  it('resets an active folder and consumes the back press', () => {
-    const resetFolder = jest.fn();
+  it('goes up from an active folder and consumes the back press', () => {
+    const goUp = jest.fn();
 
-    expect(handleLibraryBack('Comics', resetFolder)).toBe(true);
-    expect(resetFolder).toHaveBeenCalledTimes(1);
+    expect(handleLibraryBack(true, goUp)).toBe(true);
+    expect(goUp).toHaveBeenCalledTimes(1);
   });
 
   it('does not consume back when no folder is active', () => {
-    const resetFolder = jest.fn();
+    const goUp = jest.fn();
 
-    expect(handleLibraryBack('all', resetFolder)).toBe(false);
-    expect(resetFolder).not.toHaveBeenCalled();
+    expect(handleLibraryBack(false, goUp)).toBe(false);
+    expect(goUp).not.toHaveBeenCalled();
   });
 });

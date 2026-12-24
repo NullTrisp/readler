@@ -1,5 +1,21 @@
 # Changelog
 
+## [1.2.0](https://github.com/NullTrisp/readler/compare/v1.1.0...v1.2.0) (2026-12-23)
+
+
+### Features
+
+* **reader:** add gesture-based CBZ page swiping ([4072815](https://github.com/NullTrisp/readler/commit/40728150a25ab6da1123d754e39b609bf4c77fe6))
+* **reader:** add gesture-based CBZ page swiping ([66d4e84](https://github.com/NullTrisp/readler/commit/66d4e8432d2b2d0720b4e79f96e21a2c1cced9d1))
+
+
+### Bug Fixes
+
+* **deps:** override plist to address CVE-2026-124078 ([76fc739](https://github.com/NullTrisp/readler/commit/76fc739cad5aacb08ef2d1870d719bbd6fef6e9f))
+* **deps:** override plist transitive version ([450cad4](https://github.com/NullTrisp/readler/commit/450cad427f36428dabdc19fe196bfb46ebb7c1b7))
+* **deps:** update plist to address CVE-2026-124078 ([4d55509](https://github.com/NullTrisp/readler/commit/4d55509456cfa4a0439be97cf8360b8988742089))
+* **reader:** restore CBZ zoom gestures ([fb35e85](https://github.com/NullTrisp/readler/commit/fb35e852aece96d8ce59bc77798ce8528e440001))
+
 ## [1.1.0](https://github.com/NullTrisp/readler/compare/v1.0.0...v1.1.0) (2026-12-13)
 
 

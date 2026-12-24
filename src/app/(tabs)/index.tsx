@@ -1,85 +1,313 @@
-import { Image } from 'expo-image';
 import { router, useFocusEffect } from 'expo-router';
-import { useCallback, useMemo, useState } from 'react';
-import { BackHandler, FlatList, Platform, Pressable, RefreshControl, ScrollView, StyleSheet, TextInput, View, useWindowDimensions } from 'react-native';
+import { useCallback, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import { BackHandler, FlatList, Platform, RefreshControl, StyleSheet, useWindowDimensions } from 'react-native';
 
-import { AppText, Button, Card, EmptyState, Screen, useReadlerTheme } from '@/components/readler-ui';
-import type { ContentFormat, ReadingStatus } from '@/domain/models';
+import { BookCard } from '@/components/library/library-cards';
+import { FilterAndSortModal } from '@/components/library/filter-and-sort-modal';
+import { LibraryEmpty, LibraryHeader } from '@/components/library/library-header';
+import {
+  CONTENT_MAX_WIDTH,
+  GRID_GAP,
+  ROOT_LOCATION,
+  uniqueMetadata,
+  type DownloadNotice,
+  type MetadataFilter,
+} from '@/components/library/library-screen';
+import { Button, Screen, useReadlerTheme } from '@/components/readler-ui';
+import { getDownload } from '@/data/repository';
+import { downloadIsReady, type ContentFormat, type LibraryItem, type ReadingStatus } from '@/domain/models';
+import { useNoticeTimeout } from '@/hooks/use-notice-timeout';
 import { startDownload } from '@/services/downloads';
-import { useApp } from '@/state/app-provider';
-import { libraryFolders, matchesLibraryItem } from '@/utils/library-filter';
+import { canLinkFolder, useApp } from '@/state/app-provider';
 import { handleLibraryBack } from '@/utils/library-navigation';
+import {
+  libraryBreadcrumbs,
+  libraryFolderContents,
+  matchesLibraryItem,
+  sortLibraryItems,
+  type LibraryLocation,
+  type LibrarySort,
+  type VisibleLibraryFilter,
+} from '@/utils/library-filter';
 
 export default function LibraryScreen() {
   const { t } = useTranslation();
   const colors = useReadlerTheme();
   const { width } = useWindowDimensions();
-  const { items, loading, error, refresh, sync, importFiles, linkFolder } = useApp();
+  const {
+    items,
+    sources,
+    loading,
+    error,
+    refresh,
+    sync,
+    importFiles,
+    linkFolder,
+    mode,
+    changeLibraryMode,
+    clearError,
+  } = useApp();
   const [query, setQuery] = useState('');
   const [format, setFormat] = useState<ContentFormat | 'all'>('all');
   const [status, setStatus] = useState<ReadingStatus | 'all'>('all');
-  const [source, setSource] = useState<'all' | 'drive' | 'local'>('all');
-  const [folder, setFolder] = useState('all');
+  const [series, setSeries] = useState<MetadataFilter>('all');
+  const [language, setLanguage] = useState<MetadataFilter>('all');
+  const [sort, setSort] = useState<LibrarySort>('title');
+  const [location, setLocation] = useState<LibraryLocation>(ROOT_LOCATION);
+  const [filtersOpen, setFiltersOpen] = useState(false);
+  const [openingId, setOpeningId] = useState<string | null>(null);
+  const [downloadingIds, setDownloadingIds] = useState<string[]>([]);
+  const [downloadNotice, setDownloadNotice] = useState<DownloadNotice | null>(null);
+  useNoticeTimeout(downloadNotice, setDownloadNotice);
+  const opening = useRef(false);
+  const pendingOpenId = useRef<string | null>(null);
+  const activeLocation = location.sourceId && !sources.some((source) => source.id === location.sourceId) ? ROOT_LOCATION : location;
+
   useFocusEffect(useCallback(() => {
     if (Platform.OS !== 'android') return;
-
-    const subscription = BackHandler.addEventListener('hardwareBackPress', () => {
-      return handleLibraryBack(folder, () => setFolder('all'));
-    });
-
+    const subscription = BackHandler.addEventListener('hardwareBackPress', () => handleLibraryBack(
+      Boolean(activeLocation.sourceId),
+      () => {
+        if (!activeLocation.path) {
+          setLocation(ROOT_LOCATION);
+          return;
+        }
+        const segments = activeLocation.path.split('/').filter(Boolean);
+        segments.pop();
+        setLocation({ sourceId: activeLocation.sourceId, path: segments.join('/') });
+      },
+    ));
     return () => subscription.remove();
-  }, [folder]));
-  const folders = useMemo(() => libraryFolders(items), [items]);
-  const columns = width >= 1400 ? 6 : width >= 1000 ? 4 : width >= 700 ? 3 : 2;
-  const visible = useMemo(() => items.filter((item) => matchesLibraryItem(item, { query, format, status, source, folder })),
-    [folder, format, items, query, source, status]);
+  }, [activeLocation]));
 
-  const open = async (id: string) => {
-    const item = items.find((candidate) => candidate.id === id);
-    if (!item) return;
-    if (item.sourceKind === 'drive' && !item.localUri) { await startDownload(item, () => void refresh()); await refresh(); }
-    router.push({ pathname: '/reader', params: { id } });
+  useFocusEffect(useCallback(() => {
+    void refresh().catch(() => undefined);
+    return () => { pendingOpenId.current = null; };
+  }, [refresh]));
+
+  const columns = width >= 1400 ? 6 : width >= 1000 ? 4 : width >= 700 ? 3 : 2;
+  const contentWidth = Math.min(width, CONTENT_MAX_WIDTH);
+  const horizontalPadding = width >= 1000 ? 20 : 16;
+  const availableWidth = Math.max(0, contentWidth - horizontalPadding * 2);
+  const itemWidth = Math.floor((availableWidth - GRID_GAP * (columns - 1)) / columns);
+  const folderColumns = width < 440 ? 1 : width < 1000 ? 2 : 3;
+  const folderWidth = Math.floor((availableWidth - GRID_GAP * (folderColumns - 1)) / folderColumns);
+
+  const seriesOptions = useMemo(() => uniqueMetadata(items.map((item) => item.series)), [items]);
+  const languageOptions = useMemo(() => uniqueMetadata(items.map((item) => item.language)), [items]);
+
+  const baseFilter = useMemo<VisibleLibraryFilter>(() => ({
+    query: '',
+    format,
+    status,
+    folder: 'all',
+    series: series === 'all' ? undefined : series,
+    language: language === 'all' ? undefined : language,
+  }), [format, language, series, status]);
+
+  const facetMatches = useMemo(
+    () => items.filter((item) => matchesLibraryItem(item, baseFilter)),
+    [baseFilter, items],
+  );
+  const folderContents = useMemo(
+    () => libraryFolderContents(facetMatches, activeLocation),
+    [activeLocation, facetMatches],
+  );
+  const searching = query.trim().length > 0;
+  const visibleBooks = useMemo(() => {
+    const candidates = searching
+      ? items.filter((item) => matchesLibraryItem(item, { ...baseFilter, query }))
+      : folderContents.items;
+    return sortLibraryItems(candidates, sort);
+  }, [baseFilter, folderContents.items, items, query, searching, sort]);
+  const visibleFolders = searching ? [] : folderContents.folders;
+
+  const advancedFilterCount = Number(status !== 'all') + Number(series !== 'all') + Number(language !== 'all');
+  const anyFilterActive = format !== 'all' || advancedFilterCount > 0;
+  const breadcrumbParts = useMemo(() => {
+    if (!activeLocation.sourceId) return [];
+    return libraryBreadcrumbs(activeLocation).filter((part) => part.path.length > 0);
+  }, [activeLocation]);
+
+  const resetFilters = () => {
+    setFormat('all');
+    setStatus('all');
+    setSeries('all');
+    setLanguage('all');
   };
 
+  const showAll = () => {
+    resetFilters();
+    setLocation(ROOT_LOCATION);
+  };
+
+  const open = useCallback(async (item: LibraryItem) => {
+    if (opening.current) return;
+    opening.current = true;
+    setOpeningId(item.id);
+    try {
+      if (item.sourceKind === 'drive' && !item.localUri) {
+        pendingOpenId.current = item.id;
+        setDownloadingIds((ids) => [...ids, item.id]);
+        setDownloadNotice({ message: t('downloadStarted', { title: item.title }), loading: true });
+        void startDownload(item, () => void refresh().catch(() => undefined))
+          .then(async () => {
+            const download = await getDownload(item.id);
+            await refresh().catch(() => undefined);
+            if (!downloadIsReady(download)) {
+              if (pendingOpenId.current === item.id) pendingOpenId.current = null;
+              setDownloadNotice(null);
+              return;
+            }
+            setDownloadNotice({ message: t('downloadFinished', { title: item.title }), loading: false });
+            if (pendingOpenId.current === item.id) {
+              pendingOpenId.current = null;
+              router.push({ pathname: '/reader', params: { id: item.id } });
+            }
+          })
+          .catch(async () => {
+            await refresh().catch(() => undefined);
+            if (pendingOpenId.current === item.id) pendingOpenId.current = null;
+            setDownloadNotice({ message: t('downloadFailed', { title: item.title }), loading: false, error: true });
+          })
+          .finally(() => setDownloadingIds((ids) => ids.filter((id) => id !== item.id)));
+        return;
+      }
+      router.push({ pathname: '/reader', params: { id: item.id } });
+    } finally {
+      opening.current = false;
+      setOpeningId(null);
+    }
+  }, [refresh, t]);
+
+  const goUp = () => {
+    if (!activeLocation.sourceId) return;
+    if (!activeLocation.path) {
+      setLocation(ROOT_LOCATION);
+      return;
+    }
+    const segments = activeLocation.path.split('/').filter(Boolean);
+    segments.pop();
+    setLocation({ sourceId: activeLocation.sourceId, path: segments.join('/') });
+  };
+
+  const emptyHint = mode === 'drive' ? t('emptyDriveLibraryHint') : mode === 'local' ? t('emptyLocalLibraryHint') : t('emptyLibraryHint');
+  const emptyActions = mode === 'drive'
+    ? <Button onPress={() => router.push('/drive')}>{t('connectDrive')}</Button>
+    : mode === 'local'
+      ? <Button loading={loading} onPress={() => void (canLinkFolder ? linkFolder() : importFiles())}>
+          {canLinkFolder ? t('linkFolder') : t('importFiles')}
+        </Button>
+      : <>
+          <Button disabled={loading} onPress={() => void changeLibraryMode('drive')}>{t('switchToDrive')}</Button>
+          <Button loading={loading} secondary onPress={() => void changeLibraryMode('local')}>{t('switchToLocal')}</Button>
+        </>;
+
+  const emptyState = items.length === 0
+    ? <LibraryEmpty
+        icon={{ ios: 'books.vertical.fill', android: 'menu_book', web: 'menu_book' }}
+        title={t('emptyLibrary')}
+        body={emptyHint}
+        actions={emptyActions}
+      />
+    : searching
+      ? <LibraryEmpty
+          icon={{ ios: 'magnifyingglass', android: 'search', web: 'search' }}
+          title={t('noResultsTitle')}
+          body={t('noResultsQuery', { query: query.trim() })}
+          actions={<>
+            <Button onPress={() => setQuery('')}>{t('clearSearch')}</Button>
+            {anyFilterActive ? <Button secondary onPress={resetFilters}>{t('resetFilters')}</Button> : null}
+          </>}
+        />
+      : anyFilterActive
+        ? <LibraryEmpty
+            icon={{ ios: 'line.3.horizontal.decrease.circle', android: 'filter_list', web: 'filter_list' }}
+            title={t('noResultsTitle')}
+            body={t('noFilterResultsBody')}
+            actions={<Button onPress={resetFilters}>{t('resetFilters')}</Button>}
+          />
+        : activeLocation.sourceId
+          ? <LibraryEmpty
+              icon={{ ios: 'folder', android: 'folder', web: 'folder' }}
+              title={t('emptyFolder')}
+              body={t('emptyFolderHint')}
+              actions={<Button onPress={goUp}>{t('goToParentFolder')}</Button>}
+            />
+          : null;
+
+  const renderBook = useCallback(({ item }: { item: LibraryItem }) => <BookCard
+    item={item}
+    width={itemWidth}
+    sourceName={sources.find((candidate) => candidate.id === item.sourceId)?.name}
+    showPath={searching}
+    opening={openingId === item.id || downloadingIds.includes(item.id)}
+    disabled={openingId !== null || downloadingIds.includes(item.id)}
+    onPress={open}
+  />, [downloadingIds, itemWidth, open, openingId, searching, sources]);
+
+  const listHeader = <LibraryHeader
+    query={query}
+    format={format}
+    advancedFilterCount={advancedFilterCount}
+    error={error}
+    mode={mode}
+    downloadNotice={downloadNotice}
+    location={activeLocation}
+    breadcrumbParts={breadcrumbParts}
+    searching={searching}
+    visibleBookCount={visibleBooks.length}
+    visibleFolders={visibleFolders}
+    sources={sources}
+    folderWidth={folderWidth}
+    onQueryChange={setQuery}
+    onFormatChange={(value) => value === 'all' ? showAll() : setFormat(value)}
+    onOpenFilters={() => setFiltersOpen(true)}
+    onRetry={() => { clearError(); void sync().catch(() => undefined); }}
+    onClearError={clearError}
+    onDismissDownloadNotice={() => setDownloadNotice(null)}
+    onNavigate={setLocation}
+  />;
+
   return <Screen>
-    <View style={styles.toolbar}>
-      <TextInput value={query} onChangeText={setQuery} placeholder={t('search')} placeholderTextColor={colors.onSurfaceVariant}
-        style={[styles.search, { backgroundColor: colors.surface, borderColor: colors.outlineVariant, color: colors.onSurface }]} />
-      <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.chips}>
-        {(['all', 'cbz', 'epub', 'pdf'] as const).map((value) => <Chip key={value} active={format === value} label={value === 'all' ? t('all') : value.toUpperCase()} onPress={() => setFormat(value)} />)}
-        {(['all', 'drive', 'local'] as const).map((value) => <Chip key={`source-${value}`} active={source === value} label={value === 'all' ? t('all') : value === 'drive' ? t('sourceDrive') : t('sourceLocal')} onPress={() => setSource(value)} />)}
-        {(['unread', 'reading', 'finished'] as const).map((value) => <Chip key={value} active={status === value} label={t(value)} onPress={() => setStatus(status === value ? 'all' : value)} />)}
-      </ScrollView>
-      {folders.length > 0 && <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.chips}>
-        <Chip active={folder === 'all'} label={t('folders')} onPress={() => setFolder('all')} />
-        {folders.map((value) => <Chip key={value} active={folder === value} label={value} onPress={() => setFolder(value)} />)}
-      </ScrollView>}
-      {error && <AppText style={{ color: colors.danger }}>{error}</AppText>}
-    </View>
-    <FlatList key={`columns-${columns}`} data={visible} numColumns={columns} keyExtractor={(item) => item.id} columnWrapperStyle={styles.row} contentContainerStyle={visible.length ? styles.grid : { flexGrow: 1 }}
+    <FlatList
+      key={`library-${columns}`}
+      data={visibleBooks}
+      numColumns={columns}
+      keyExtractor={(item) => item.id}
+      columnWrapperStyle={styles.bookRow}
+      contentContainerStyle={[
+        styles.content,
+        { maxWidth: CONTENT_MAX_WIDTH, paddingHorizontal: horizontalPadding },
+        visibleBooks.length === 0 && visibleFolders.length === 0 && styles.contentEmpty,
+      ]}
+      ListHeaderComponent={listHeader}
+      ListEmptyComponent={visibleFolders.length ? null : emptyState}
       refreshControl={<RefreshControl refreshing={loading} onRefresh={() => void sync()} tintColor={colors.primary} />}
-      ListEmptyComponent={<EmptyState title={t('emptyLibrary')} body={t('emptyLibraryHint')} action={<View style={styles.emptyActions}><Button onPress={() => router.push('/drive')}>{t('connectDrive')}</Button><Button secondary onPress={() => void (Platform.OS === 'android' ? linkFolder() : importFiles())}>{Platform.OS === 'android' ? t('linkFolder') : t('importFiles')}</Button></View>} />}
-      renderItem={({ item }) => <Pressable style={styles.item} onPress={() => void open(item.id)}><Card style={styles.bookCard}>
-        {item.coverUri ? <Image source={{ uri: item.coverUri }} style={styles.cover} contentFit="cover" /> : <View style={[styles.cover, styles.placeholder, { backgroundColor: colors.primaryContainer }]}><AppText style={[styles.format, { color: colors.onPrimaryContainer }]}>{item.format.toUpperCase()}</AppText></View>}
-        <View style={styles.bookCopy}><AppText numberOfLines={2} style={{ fontWeight: '700' }}>{item.title}</AppText><AppText muted numberOfLines={1}>{item.author ?? item.relativePath}</AppText>
-          <View style={[styles.progressTrack, { backgroundColor: colors.outlineVariant }]}><View style={[styles.progressFill, { backgroundColor: colors.primary, width: `${Math.round(item.progress * 100)}%` }]} /></View><AppText muted>{t('progress', { value: Math.round(item.progress * 100) })}</AppText>
-        </View>
-      </Card></Pressable>} />
+      renderItem={renderBook}
+    />
+
+    <FilterAndSortModal
+      visible={filtersOpen}
+      status={status}
+      series={series}
+      language={language}
+      sort={sort}
+      seriesOptions={seriesOptions}
+      languageOptions={languageOptions}
+      onStatusChange={setStatus}
+      onSeriesChange={setSeries}
+      onLanguageChange={setLanguage}
+      onSortChange={setSort}
+      onReset={resetFilters}
+      onClose={() => setFiltersOpen(false)}
+    />
   </Screen>;
 }
 
-function Chip({ active, label, onPress }: { active: boolean; label: string; onPress(): void }) {
-  const colors = useReadlerTheme();
-  return <Pressable accessibilityRole="button" accessibilityState={{ selected: active }} onPress={onPress}
-    style={({ pressed }) => [styles.chip, { backgroundColor: active ? colors.primary : colors.surfaceVariant, borderColor: pressed ? colors.outline : active ? colors.primary : colors.outlineVariant }]}
-  ><AppText style={{ color: active ? colors.onPrimary : colors.onSurfaceVariant, fontWeight: active ? '700' : '600' }}>{label}</AppText></Pressable>;
-}
-
 const styles = StyleSheet.create({
-  toolbar: { padding: 16, gap: 10 }, search: { height: 46, borderRadius: 14, borderWidth: 1, paddingHorizontal: 15, fontSize: 16 },
-  chips: { gap: 8 }, chip: { paddingHorizontal: 14, paddingVertical: 8, borderRadius: 999, borderWidth: 1 },
-  grid: { padding: 12, paddingBottom: 32 }, row: { gap: 12 }, item: { flex: 1, maxWidth: '50%', marginBottom: 12 }, bookCard: { padding: 0, overflow: 'hidden' },
-  cover: { width: '100%', aspectRatio: 0.72 }, placeholder: { alignItems: 'center', justifyContent: 'center' }, format: { fontSize: 22, fontWeight: '900' },
-  bookCopy: { padding: 12, gap: 5 }, progressTrack: { height: 4, borderRadius: 3, overflow: 'hidden' }, progressFill: { height: 4 }, emptyActions: { gap: 10, width: '100%' },
+  content: { width: '100%', alignSelf: 'center', paddingBottom: 36 },
+  contentEmpty: { flexGrow: 1 },
+  bookRow: { gap: GRID_GAP },
 });
