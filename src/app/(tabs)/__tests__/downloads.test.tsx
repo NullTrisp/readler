@@ -18,11 +18,12 @@ jest.mock('react-native', () => {
     TurboModuleRegistry: { get: () => null, getEnforcing: () => ({}) } };
 });
 jest.mock('@/components/readler-ui', () => ({ AppText: 'text', Button: 'button', Card: 'card', EmptyState: 'empty-state', Screen: 'screen', confirmAction: jest.fn(), useReadlerTheme: () => ({ surface: 'white', danger: 'red', surfaceVariant: 'gray', primary: 'green', outlineVariant: 'gray' }) }));
+jest.mock('@/components/library/book-cover', () => ({ BookCover: 'book-cover' }));
 jest.mock('@/services/downloads', () => ({ cancelDownload: jest.fn(), pauseDownload: jest.fn(), removeDownload: jest.fn(), resumeDownload: jest.fn(), startDownload: jest.fn() }));
 jest.mock('@/state/app-provider', () => ({ useApp: jest.fn() }));
 
 const refresh = jest.fn();
-const item = { id: 'one', title: 'Book', format: 'cbz', sourceKind: 'drive', downloadStatus: 'downloading', downloadProgress: 0.4, localUri: null };
+const item = { id: 'one', title: 'Book', format: 'cbz', sourceKind: 'drive', sourceId: 'drive', relativePath: 'book.cbz', status: 'reading', progress: 0.4, downloadStatus: 'downloading', downloadProgress: 0.4, localUri: null };
 let renderer: ReactTestRenderer;
 const button = (label: string) => renderer.root.findAllByType('button').find((entry) => entry.props.children === label)!;
 
@@ -33,7 +34,10 @@ beforeEach(() => {
   refresh.mockResolvedValue(undefined);
 });
 afterEach(async () => { if (renderer) await act(async () => renderer.unmount()); });
-async function mount() { await act(async () => { renderer = create(<DownloadsScreen />); }); }
+async function mount() { await act(async () => { renderer = create(<DownloadsScreen />); });
+  const folder = renderer.root.findAllByType('pressable' as unknown as React.ElementType).find((entry) => entry.props.accessibilityState?.expanded === false);
+  if (folder) await act(async () => { folder.props.onPress(); });
+}
 
 it('shows download progress and pauses active transfers', async () => {
   (pauseDownload as jest.Mock).mockResolvedValue(undefined);
@@ -88,7 +92,7 @@ it('opens an offline book and asks before removing its download', async () => {
   (useApp as jest.Mock).mockReturnValue({ mode: 'drive', items: [ready], refresh });
   (removeDownload as jest.Mock).mockResolvedValue(undefined);
   await mount();
-  const open = renderer.root.findByType('pressable' as unknown as React.ElementType);
+  const open = renderer.root.findAllByType('pressable' as unknown as React.ElementType).find((entry) => entry.props.accessibilityHint === 'openBookHint')!;
   await act(async () => { open.props.onPress(); button('removeDownload').props.onPress(); });
   expect(router.push).toHaveBeenCalledWith({ pathname: '/reader', params: { id: 'one' } });
   expect(removeDownload).not.toHaveBeenCalled();
@@ -100,4 +104,14 @@ it('redirects local mode away from Drive downloads', async () => {
   (useApp as jest.Mock).mockReturnValue({ mode: 'local', items: [item], refresh });
   await mount();
   expect(renderer.root.findByType('redirect' as unknown as React.ElementType).props.href).toBe('/(tabs)');
+});
+
+it('starts folders collapsed and reveals cover and reading progress when expanded', async () => {
+  await act(async () => { renderer = create(<DownloadsScreen />); });
+  expect(renderer.root.findAllByType('book-cover' as unknown as React.ElementType)).toHaveLength(0);
+  const folder = renderer.root.findByType('pressable' as unknown as React.ElementType);
+  expect(folder.props.accessibilityState.expanded).toBe(false);
+  await act(async () => { folder.props.onPress(); });
+  expect(renderer.root.findAllByType('book-cover' as unknown as React.ElementType)).toHaveLength(1);
+  expect(renderer.root.findAllByType('text' as unknown as React.ElementType).some((entry) => Array.isArray(entry.props.children) && entry.props.children.includes('progress'))).toBe(true);
 });
