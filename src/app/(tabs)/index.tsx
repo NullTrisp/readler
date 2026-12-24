@@ -1,7 +1,7 @@
 import { Image } from 'expo-image';
-import { router } from 'expo-router';
-import { useMemo, useState } from 'react';
-import { FlatList, Platform, Pressable, RefreshControl, ScrollView, StyleSheet, TextInput, View, useWindowDimensions } from 'react-native';
+import { router, useFocusEffect } from 'expo-router';
+import { useCallback, useMemo, useState } from 'react';
+import { BackHandler, FlatList, Platform, Pressable, RefreshControl, ScrollView, StyleSheet, TextInput, View, useWindowDimensions } from 'react-native';
 import { useTranslation } from 'react-i18next';
 
 import { AppText, Button, Card, EmptyState, Screen, useReadlerTheme } from '@/components/readler-ui';
@@ -9,6 +9,7 @@ import type { ContentFormat, ReadingStatus } from '@/domain/models';
 import { startDownload } from '@/services/downloads';
 import { useApp } from '@/state/app-provider';
 import { libraryFolders, matchesLibraryItem } from '@/utils/library-filter';
+import { handleLibraryBack } from '@/utils/library-navigation';
 
 export default function LibraryScreen() {
   const { t } = useTranslation();
@@ -20,6 +21,15 @@ export default function LibraryScreen() {
   const [status, setStatus] = useState<ReadingStatus | 'all'>('all');
   const [source, setSource] = useState<'all' | 'drive' | 'local'>('all');
   const [folder, setFolder] = useState('all');
+  useFocusEffect(useCallback(() => {
+    if (Platform.OS !== 'android') return;
+
+    const subscription = BackHandler.addEventListener('hardwareBackPress', () => {
+      return handleLibraryBack(folder, () => setFolder('all'));
+    });
+
+    return () => subscription.remove();
+  }, [folder]));
   const folders = useMemo(() => libraryFolders(items), [items]);
   const columns = width >= 1400 ? 6 : width >= 1000 ? 4 : width >= 700 ? 3 : 2;
   const visible = useMemo(() => items.filter((item) => matchesLibraryItem(item, { query, format, status, source, folder })),
