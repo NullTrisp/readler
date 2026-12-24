@@ -124,3 +124,38 @@ test('removes already copied files if a later import fails', async () => {
     expect(saveSource).not.toHaveBeenCalled();
   } finally { Object.defineProperty(global, 'document', { configurable: true, value: previousDocument }); }
 });
+
+test('materializes a linked file and revokes its object URL when the folder is disconnected', async () => {
+  const oldCreate = URL.createObjectURL;
+  const oldRevoke = URL.revokeObjectURL;
+  URL.createObjectURL = jest.fn(() => 'blob:linked');
+  URL.revokeObjectURL = jest.fn();
+  const item = { localUri: linkedFileUri(source.id, file.name) } as LibraryItem;
+  try {
+    await expect(materializeLocalItem(item)).resolves.toBe('blob:linked');
+    await expect(materializeLocalItem(item)).resolves.toBe('blob:linked');
+    expect(URL.createObjectURL).toHaveBeenCalledTimes(1);
+    await disconnectLocalSource(source);
+    expect(URL.revokeObjectURL).toHaveBeenCalledWith('blob:linked');
+    expect(deleteBrowserFile).toHaveBeenCalledWith('directory-handle:folder');
+  } finally { URL.createObjectURL = oldCreate; URL.revokeObjectURL = oldRevoke; }
+});
+
+test('leaves the library untouched when the directory picker is cancelled', async () => {
+  const previousWindow = global.window;
+  Object.defineProperty(global, 'window', { configurable: true, value: {
+    showDirectoryPicker: jest.fn().mockRejectedValue(new DOMException('cancelled', 'AbortError')),
+  } });
+  try {
+    await expect(linkAndroidFolder()).resolves.toBeNull();
+    expect(putBrowserValue).not.toHaveBeenCalled();
+    expect(replaceSourceItems).not.toHaveBeenCalled();
+  } finally { Object.defineProperty(global, 'window', { configurable: true, value: previousWindow }); }
+});
+
+test('recovers from a corrupt stored file index', async () => {
+  const storedSource = { ...source, id: 'imports', rootRef: 'imports' };
+  localStorage.setItem('readler:source:imports:files', '{bad-json');
+  await expect(scanLocalSource(storedSource)).resolves.toEqual([]);
+  expect(replaceSourceItems).toHaveBeenCalledWith(storedSource, []);
+});

@@ -4,8 +4,10 @@ import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 import { AppProvider, useApp } from '../app-provider';
 import { connectDriveFolder, scanDriveSource, signOutDrive } from '@/services/drive';
 import { syncReadingState } from '@/services/sync';
-import { getSetting, listLibrary, listSources, removeSource, setSetting } from '@/data/repository';
-import { importLocalFiles, linkAndroidFolder, scanLocalSource } from '@/services/local-source';
+import { getSetting, listLibrary, listSources, removeSource, setSetting, updateItemMetadata } from '@/data/repository';
+import { disconnectLocalSource, importLocalFiles, linkAndroidFolder, scanLocalSource } from '@/services/local-source';
+import { pauseDownload } from '@/services/downloads';
+import { extractBookMetadata } from '@/services/book-metadata';
 
 jest.mock('expo-router', () => ({ useRouter: () => ({ replace: mockReplace }) }));
 jest.mock('@/data/database', () => ({ getDatabase: jest.fn().mockResolvedValue({}) }));
@@ -103,5 +105,63 @@ test('exposes an import error and clears loading state', async () => {
   expect(app.loading).toBe(false);
   await act(async () => { app.clearError(); });
   expect(app.error).toBeNull();
+  await act(async () => renderer.unmount());
+});
+
+test('pauses active Drive downloads when switching to the local library', async () => {
+  const items = [{ id: 'active', sourceKind: 'drive', downloadStatus: 'downloading', localUri: null },
+    { id: 'paused', sourceKind: 'drive', downloadStatus: 'paused', localUri: null }];
+  (getSetting as jest.Mock).mockResolvedValue('drive');
+  (listLibrary as jest.Mock).mockResolvedValue(items);
+  (pauseDownload as jest.Mock).mockResolvedValue(undefined);
+  let renderer!: ReactTestRenderer;
+  await act(async () => { renderer = create(<AppProvider><Consumer /></AppProvider>); });
+  await act(async () => { await app.changeLibraryMode('local'); });
+  expect(pauseDownload).toHaveBeenCalledTimes(1);
+  expect(pauseDownload).toHaveBeenCalledWith('active');
+  expect(app.mode).toBe('local');
+  await act(async () => renderer.unmount());
+});
+
+test('disconnects only a source in the active local library', async () => {
+  const local = { id: 'local', kind: 'web-import', rootRef: 'root' };
+  (getSetting as jest.Mock).mockResolvedValue('local');
+  (listSources as jest.Mock).mockResolvedValue([local]);
+  let renderer!: ReactTestRenderer;
+  await act(async () => { renderer = create(<AppProvider><Consumer /></AppProvider>); });
+  await act(async () => { await app.disconnectSource(local as never); });
+  expect(disconnectLocalSource).toHaveBeenCalledWith(local);
+  expect(removeSource).toHaveBeenCalledWith('local');
+  expect(signOutDrive).not.toHaveBeenCalled();
+  await act(async () => renderer.unmount());
+});
+
+test('replaces an existing Drive source before connecting another folder', async () => {
+  const old = { id: 'old', kind: 'drive', rootRef: 'old' };
+  const next = { id: 'new', kind: 'drive', rootRef: 'new' };
+  (listSources as jest.Mock).mockResolvedValue([old]);
+  (connectDriveFolder as jest.Mock).mockResolvedValue(next);
+  (syncReadingState as jest.Mock).mockResolvedValue(undefined);
+  let renderer!: ReactTestRenderer;
+  await act(async () => { renderer = create(<AppProvider><Consumer /></AppProvider>); });
+  await act(async () => { await app.connectDrive({ id: 'new', name: 'Books' }, 'account'); });
+  expect(removeSource).toHaveBeenCalledWith('old');
+  expect(connectDriveFolder).toHaveBeenCalledWith({ id: 'new', name: 'Books' }, 'account');
+  expect(syncReadingState).toHaveBeenCalledWith(next);
+  await act(async () => renderer.unmount());
+});
+
+test('enriches metadata with the original file fingerprint', async () => {
+  const local = { id: 'book', sourceKind: 'web-import', providerKey: 'key', localUri: 'file://book',
+    size: 12, modifiedAt: '2026-01-01', metadataExtracted: false, coverExtractionVersion: 0 };
+  (getSetting as jest.Mock).mockResolvedValue('local');
+  (listLibrary as jest.Mock).mockResolvedValueOnce([local]).mockResolvedValue([]);
+  (extractBookMetadata as jest.Mock).mockResolvedValue({ title: 'Extracted' });
+  (updateItemMetadata as jest.Mock).mockResolvedValue(undefined);
+  let renderer!: ReactTestRenderer;
+  await act(async () => { renderer = create(<AppProvider><Consumer /></AppProvider>); });
+  expect(extractBookMetadata).toHaveBeenCalledWith(local, 'file://book');
+  expect(updateItemMetadata).toHaveBeenCalledWith('book', { title: 'Extracted', metadataExtracted: true, coverExtractionVersion: 1 },
+    { providerKey: 'key', size: 12, modifiedAt: '2026-01-01' });
   await act(async () => renderer.unmount());
 });

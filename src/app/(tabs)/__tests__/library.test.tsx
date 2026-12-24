@@ -90,3 +90,46 @@ it('shows a failure without opening a Drive book when its download fails', async
   expect(router.push).not.toHaveBeenCalled();
   expect(renderer.root.findByType('flat-list' as unknown as React.ElementType).props.ListHeaderComponent.props.downloadNotice).toEqual({ message: 'downloadFailed', loading: false, error: true });
 });
+
+it('keeps folder navigation while changing filters and returns to root on reset', async () => {
+  const nested = { ...book, relativePath: 'Shelf/one.cbz', series: 'Saga', language: 'es' };
+  (useApp as jest.Mock).mockReturnValue({ items: [nested], sources: [source], loading: false, error: null, refresh, sync,
+    importFiles: jest.fn(), linkFolder: jest.fn(), mode: 'local', changeLibraryMode: jest.fn(), clearError: jest.fn() });
+  await mount();
+  const list = () => renderer.root.findByType('flat-list' as unknown as React.ElementType);
+  const header = () => list().props.ListHeaderComponent;
+  expect(header().props.visibleFolders).toHaveLength(1);
+  await act(async () => { header().props.onNavigate({ sourceId: 'local', path: 'Shelf' }); });
+  expect(list().props.data).toEqual([nested]);
+  const filters = () => renderer.root.findByType('filters' as unknown as React.ElementType);
+  await act(async () => { filters().props.onStatusChange('finished'); });
+  expect(list().props.ListEmptyComponent.props.body).toBe('noFilterResultsBody');
+  expect(header().props.location.path).toBe('Shelf');
+  await act(async () => { filters().props.onReset(); });
+  expect(list().props.data).toEqual([nested]);
+  await act(async () => { header().props.onFormatChange('all'); });
+  expect(header().props.location.path).toBe('');
+});
+
+it('does not open a Drive book when its download completes without a ready file', async () => {
+  const driveBook = { ...book, sourceId: 'drive', sourceKind: 'drive', localUri: null };
+  (useApp as jest.Mock).mockReturnValue({ items: [driveBook], sources: [{ id: 'drive', name: 'Drive', kind: 'drive' }], loading: false, error: null, refresh, sync,
+    importFiles: jest.fn(), linkFolder: jest.fn(), mode: 'drive', changeLibraryMode: jest.fn(), clearError: jest.fn() });
+  (startDownload as jest.Mock).mockResolvedValue(undefined);
+  (getDownload as jest.Mock).mockResolvedValue({ status: 'paused', localUri: null });
+  await mount();
+  const card = renderer.root.findByType('flat-list' as unknown as React.ElementType).props.renderItem({ item: driveBook });
+  await act(async () => { await card.props.onPress(driveBook); });
+  expect(router.push).not.toHaveBeenCalled();
+  expect(renderer.root.findByType('flat-list' as unknown as React.ElementType).props.ListHeaderComponent.props.downloadNotice).toBeNull();
+});
+
+it.each([['drive', 'emptyDriveLibraryHint'], ['local', 'emptyLocalLibraryHint'], [null, 'emptyLibraryHint']] as const)(
+  'shows the correct empty library hint for %s mode', async (mode, hint) => {
+    (useApp as jest.Mock).mockReturnValue({ items: [], sources: [], loading: false, error: null, refresh, sync,
+      importFiles: jest.fn(), linkFolder: jest.fn(), mode, changeLibraryMode: jest.fn(), clearError: jest.fn() });
+    await mount();
+    const empty = renderer.root.findByType('flat-list' as unknown as React.ElementType).props.ListEmptyComponent;
+    expect(empty.props.body).toBe(hint);
+  },
+);

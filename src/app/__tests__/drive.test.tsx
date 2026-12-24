@@ -77,3 +77,45 @@ it('blocks folder browsing while local mode is active', async () => {
   await mount();
   expect(renderer.root.findByType('redirect' as unknown as React.ElementType).props.href).toBe('/(tabs)/settings');
 });
+
+it('keeps the previous folder when navigation fails', async () => {
+  (listDriveFolders as jest.Mock).mockResolvedValueOnce([folder]).mockRejectedValueOnce(new Error('Network unavailable'));
+  await mount();
+  const entry = renderer.root.findByType(listType).props.renderItem({ item: folder });
+  await act(async () => { entry.props.onPress(); });
+  expect(renderer.root.findByType(listType).props.data).toEqual([folder]);
+  expect(renderer.root.findAllByType('view').some((view) => view.props.accessibilityRole === 'alert')).toBe(true);
+  expect(renderer.root.findAllByType('button').some((entry) => entry.props.children === 'chooseFolder')).toBe(false);
+  expect(connectDrive).not.toHaveBeenCalled();
+});
+
+it('reports connection failures and retains the selected folder for retry', async () => {
+  connectDrive.mockRejectedValueOnce(new Error('Could not connect'));
+  await mount();
+  const entry = renderer.root.findByType(listType).props.renderItem({ item: folder });
+  await act(async () => { entry.props.onPress(); });
+  const choose = renderer.root.findAllByType('button').find((entry) => entry.props.children === 'chooseFolder')!;
+  await act(async () => { choose.props.onPress(); });
+  expect(connectDrive).toHaveBeenCalledWith(folder, 'account');
+  expect(renderer.root.findAllByType('view').some((view) => view.props.accessibilityRole === 'alert')).toBe(true);
+  expect(renderer.root.findAllByType('button').some((entry) => entry.props.children === 'chooseFolder')).toBe(true);
+});
+
+it('shows configuration guidance without starting authentication', async () => {
+  (isGoogleConfigured as jest.Mock).mockReturnValue(false);
+  await mount();
+  const empty = renderer.root.findByType('empty-state' as unknown as React.ElementType);
+  expect(empty.props.body).toBe('googleNotConfigured');
+  expect(restoreDriveSession).not.toHaveBeenCalled();
+});
+
+it('allows a cancelled sign-in without opening or selecting a folder', async () => {
+  (restoreDriveSession as jest.Mock).mockResolvedValue(null);
+  (signInToDrive as jest.Mock).mockResolvedValue(null);
+  await mount();
+  const empty = renderer.root.findByType('empty-state' as unknown as React.ElementType);
+  await act(async () => { empty.props.action.props.children[1].props.onPress(); });
+  expect(signInToDrive).toHaveBeenCalledTimes(1);
+  expect(listDriveFolders).not.toHaveBeenCalled();
+  expect(connectDrive).not.toHaveBeenCalled();
+});

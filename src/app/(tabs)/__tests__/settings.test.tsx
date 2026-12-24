@@ -4,6 +4,9 @@ import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 import SettingsScreen from '../settings';
 import { useApp } from '@/state/app-provider';
 import { signInToDrive, signOutDrive } from '@/services/drive';
+import { confirmAction } from '@/components/readler-ui';
+import { deleteAllSynchronizedData, deleteLocalAndSynchronizedData } from '@/services/sync';
+import { router } from 'expo-router';
 
 jest.mock('expo-router', () => ({ router: { push: jest.fn() } }));
 jest.mock('react-i18next', () => ({ useTranslation: () => ({ t: (key: string) => key }) }));
@@ -65,4 +68,52 @@ test('allows cancelled sign-in without changing the library', async () => {
   await reconnect();
   expect(sync).not.toHaveBeenCalled();
   expect(signOutDrive).not.toHaveBeenCalled();
+});
+
+test('requires confirmation before switching libraries or removing a source', async () => {
+  const changeLibraryMode = jest.fn();
+  const disconnectSource = jest.fn();
+  const source = { id: 'source', kind: 'drive', accountId: 'expected', name: 'Books', lastScanAt: null };
+  (useApp as jest.Mock).mockReturnValue({ mode: 'drive', sources: [source], changeLibraryMode, disconnectSource, sync, refresh: jest.fn(), loading: false });
+  await act(async () => { renderer = create(<SettingsScreen />); });
+  const button = (label: string) => renderer.root.findAllByType('button').find((entry) => entry.props.children === label)!;
+  await act(async () => { button('switchToLocal').props.onPress(); button('remove').props.onPress(); });
+  expect(changeLibraryMode).not.toHaveBeenCalled();
+  expect(disconnectSource).not.toHaveBeenCalled();
+  await act(async () => { (confirmAction as jest.Mock).mock.calls[0][4](); (confirmAction as jest.Mock).mock.calls[1][4](); });
+  expect(changeLibraryMode).toHaveBeenCalledWith('local');
+  expect(disconnectSource).toHaveBeenCalledWith(source);
+});
+
+test('deletes synchronized data only after confirmation and reports the result', async () => {
+  (deleteAllSynchronizedData as jest.Mock).mockResolvedValue(2);
+  await act(async () => { renderer = create(<SettingsScreen />); });
+  const button = renderer.root.findAllByType('button').find((entry) => entry.props.children === 'deleteSync')!;
+  await act(async () => { button.props.onPress(); });
+  expect(deleteAllSynchronizedData).not.toHaveBeenCalled();
+  await act(async () => { (confirmAction as jest.Mock).mock.calls[0][4](); });
+  expect(deleteAllSynchronizedData).toHaveBeenCalledTimes(1);
+  expect(JSON.stringify(renderer.toJSON())).toContain('syncDataDeleted');
+});
+
+test('refreshes after confirmed deletion of local and synchronized reading data', async () => {
+  const refresh = jest.fn().mockResolvedValue(undefined);
+  (useApp as jest.Mock).mockReturnValue({ mode: 'drive', sources: [{ id: 'source', kind: 'drive', accountId: 'expected', name: 'Books', lastScanAt: null }],
+    changeLibraryMode: jest.fn(), disconnectSource: jest.fn(), sync, refresh, loading: false });
+  (deleteLocalAndSynchronizedData as jest.Mock).mockResolvedValue(1);
+  await act(async () => { renderer = create(<SettingsScreen />); });
+  const button = renderer.root.findAllByType('button').find((entry) => entry.props.children === 'deleteAllReadingData')!;
+  await act(async () => { button.props.onPress(); (confirmAction as jest.Mock).mock.calls[0][4](); });
+  expect(deleteLocalAndSynchronizedData).toHaveBeenCalledTimes(1);
+  expect(refresh).toHaveBeenCalledTimes(1);
+  expect(JSON.stringify(renderer.toJSON())).toContain('allReadingDataDeleted');
+});
+
+test('returns to Drive sign-in after signing out', async () => {
+  (signOutDrive as jest.Mock).mockResolvedValue(true);
+  await act(async () => { renderer = create(<SettingsScreen />); });
+  const button = renderer.root.findAllByType('button').find((entry) => entry.props.children === 'signOut')!;
+  await act(async () => { button.props.onPress(); });
+  expect(signOutDrive).toHaveBeenCalledWith(false);
+  expect(router.push).toHaveBeenCalledWith('/drive');
 });
