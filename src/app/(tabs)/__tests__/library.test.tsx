@@ -4,13 +4,16 @@ import LibraryScreen from '../index';
 import { useApp } from '@/state/app-provider';
 import { getDownload } from '@/data/repository';
 import { startDownload } from '@/services/downloads';
-import { router } from 'expo-router';
+import { router, useFocusEffect } from 'expo-router';
 
+let mockPlatformOS = 'ios';
+let mockHardwareBackPress: (() => boolean) | undefined;
 jest.mock('expo-router', () => ({ router: { push: jest.fn() }, useFocusEffect: jest.fn() }));
 jest.mock('react-i18next', () => ({ useTranslation: () => ({ t: (key: string) => key }) }));
 jest.mock('react-native', () => ({
   FlatList: 'flat-list', RefreshControl: 'refresh-control', StyleSheet: { create: (styles: unknown) => styles },
-  Platform: { OS: 'ios', select: (values: Record<string, unknown>) => values.ios ?? values.native ?? values.default },
+  Platform: { get OS() { return mockPlatformOS; }, select: (values: Record<string, unknown>) => values.ios ?? values.native ?? values.default },
+  BackHandler: { addEventListener: (_event: string, handler: () => boolean) => { mockHardwareBackPress = handler; return { remove: jest.fn() }; } },
   TurboModuleRegistry: { get: () => null, getEnforcing: () => ({}) },
   useWindowDimensions: () => ({ width: 800, height: 900 }),
 }));
@@ -30,6 +33,8 @@ let renderer: ReactTestRenderer;
 
 beforeEach(() => {
   jest.clearAllMocks();
+  mockPlatformOS = 'ios';
+  mockHardwareBackPress = undefined;
   (globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
   refresh.mockResolvedValue(undefined);
   sync.mockResolvedValue(undefined);
@@ -109,6 +114,37 @@ it('keeps folder navigation while changing filters and returns to root on reset'
   expect(list().props.data).toEqual([nested]);
   await act(async () => { header().props.onFormatChange('all'); });
   expect(header().props.location.path).toBe('');
+});
+
+it('uses Android back to move up one library folder', async () => {
+  mockPlatformOS = 'android';
+  const nested = { ...book, relativePath: 'Shelf/Volume/one.cbz', series: 'Saga', language: 'es' };
+  (useApp as jest.Mock).mockReturnValue({ items: [nested], sources: [source], loading: false, error: null, refresh, sync,
+    importFiles: jest.fn(), linkFolder: jest.fn(), mode: 'local', changeLibraryMode: jest.fn(), clearError: jest.fn() });
+  await mount();
+
+  await act(async () => { (useFocusEffect as jest.Mock).mock.calls[0][0](); });
+  const header = () => renderer.root.findByType('flat-list' as unknown as React.ElementType).props.ListHeaderComponent;
+  await act(async () => { header().props.onNavigate({ sourceId: 'local', path: 'Shelf/Volume' }); });
+  await act(async () => { (useFocusEffect as jest.Mock).mock.calls.at(-2)?.[0](); });
+  let handled = false;
+  await act(async () => { handled = mockHardwareBackPress?.() ?? false; });
+  expect(handled).toBe(true);
+  expect(header().props.location).toEqual({ sourceId: 'local', path: 'Shelf' });
+  await act(async () => { (useFocusEffect as jest.Mock).mock.calls.at(-2)?.[0](); });
+  await act(async () => { handled = mockHardwareBackPress?.() ?? false; });
+  expect(handled).toBe(true);
+  expect(header().props.location).toEqual({ sourceId: null, path: '' });
+});
+
+it('lets Android back continue when the library is at its root', async () => {
+  mockPlatformOS = 'android';
+  await mount();
+  await act(async () => { (useFocusEffect as jest.Mock).mock.calls[0][0](); });
+
+  let handled = true;
+  await act(async () => { handled = mockHardwareBackPress?.() ?? true; });
+  expect(handled).toBe(false);
 });
 
 it('does not open a Drive book when its download completes without a ready file', async () => {

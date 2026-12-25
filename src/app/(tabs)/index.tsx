@@ -1,7 +1,7 @@
 import { router, useFocusEffect } from 'expo-router';
 import { useCallback, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { FlatList, RefreshControl, StyleSheet, useWindowDimensions } from 'react-native';
+import { BackHandler, FlatList, Platform, RefreshControl, StyleSheet, useWindowDimensions } from 'react-native';
 
 import { BookCard } from '@/components/library/library-cards';
 import { FilterAndSortModal } from '@/components/library/filter-and-sort-modal';
@@ -20,10 +20,12 @@ import { downloadIsReady, type ContentFormat, type LibraryItem, type ReadingStat
 import { useNoticeTimeout } from '@/hooks/use-notice-timeout';
 import { startDownload } from '@/services/downloads';
 import { canLinkFolder, useApp } from '@/state/app-provider';
+import { handleLibraryBack } from '@/utils/library-navigation';
 import {
   libraryBreadcrumbs,
   libraryFolderContents,
   matchesLibraryItem,
+  parentLibraryLocation,
   sortLibraryItems,
   type LibraryLocation,
   type LibrarySort,
@@ -62,6 +64,15 @@ export default function LibraryScreen() {
   const opening = useRef(false);
   const pendingOpenId = useRef<string | null>(null);
   const activeLocation = location.sourceId && !sources.some((source) => source.id === location.sourceId) ? ROOT_LOCATION : location;
+
+  useFocusEffect(useCallback(() => {
+    if (Platform.OS !== 'android') return;
+    const subscription = BackHandler.addEventListener('hardwareBackPress', () => handleLibraryBack(
+      Boolean(activeLocation.sourceId),
+      () => setLocation(parentLibraryLocation(activeLocation)),
+    ));
+    return () => subscription.remove();
+  }, [activeLocation]));
 
   useFocusEffect(useCallback(() => {
     void refresh().catch(() => undefined);
