@@ -1,5 +1,5 @@
 import { SymbolView, type SymbolViewProps } from 'expo-symbols';
-import type { ReactNode } from 'react';
+import { useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { ActivityIndicator, Pressable, ScrollView, StyleSheet, TextInput, View } from 'react-native';
 
@@ -62,7 +62,7 @@ export function LibraryHeader({
   visibleFolders: LibraryFolderNode[];
   sources: ContentSourceRecord[];
   folderWidth: number;
-  folderAction?: ReactNode;
+  folderAction?: { disabled: boolean; loading: boolean; onPress(): void };
   onQueryChange(value: string): void;
   onFormatChange(value: ContentFormat | 'all'): void;
   onOpenFilters(): void;
@@ -73,6 +73,7 @@ export function LibraryHeader({
 }) {
   const { t } = useTranslation();
   const colors = useReadlerTheme();
+  const [optionsOpen, setOptionsOpen] = useState(false);
 
   return <View style={styles.header}>
     <SearchField value={query} onChange={onQueryChange} />
@@ -95,7 +96,27 @@ export function LibraryHeader({
         label={advancedFilterCount ? t('activeFilters', { count: advancedFilterCount }) : t('filters')}
         onPress={onOpenFilters}
       />
+      {folderAction ? <Chip
+        active={optionsOpen}
+        accessibilityHint={t('libraryOptionsHint')}
+        icon={{ ios: 'ellipsis', android: 'more_horiz', web: 'more_horiz' }}
+        label={t('options')}
+        onPress={() => setOptionsOpen((open) => !open)}
+      /> : null}
     </ScrollView>
+
+    {folderAction && optionsOpen ? <View style={[styles.optionsMenu, { backgroundColor: colors.surface, borderColor: colors.outlineVariant }]}>
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel={t('downloadAllComics')}
+        accessibilityState={{ busy: folderAction.loading, disabled: folderAction.disabled }}
+        disabled={folderAction.disabled}
+        onPress={() => { setOptionsOpen(false); folderAction.onPress(); }}
+        style={({ pressed }) => [styles.option, pressed && !folderAction.disabled && { backgroundColor: colors.surfaceVariant }, folderAction.disabled && { opacity: 0.55 }]}>
+        {folderAction.loading ? <ActivityIndicator color={colors.primary} /> : <Icon name={{ ios: 'arrow.down.to.line', android: 'download', web: 'download' }} color={colors.primary} size={19} />}
+        <AppText style={{ flex: 1, fontWeight: '600' }}>{t('downloadAllComics')}</AppText>
+      </Pressable>
+    </View> : null}
 
     {error ? <View
       accessibilityRole="alert"
@@ -143,8 +164,6 @@ export function LibraryHeader({
     <AppText accessibilityLiveRegion="polite" muted style={styles.resultCount}>
       {searching ? t('globalResultCount', { count: visibleBookCount }) : t('resultCount', { count: visibleBookCount })}
     </AppText>
-
-    {folderAction}
 
     {visibleFolders.length > 0 ? <View style={styles.section}>
       <AppText style={styles.sectionTitle}>{t('folders')}</AppText>
@@ -333,6 +352,8 @@ const styles = StyleSheet.create({
   crumbButton: { minHeight: 44, maxWidth: 150, paddingHorizontal: 5, justifyContent: 'center' },
   currentCrumb: { maxWidth: 300, paddingHorizontal: 5, fontWeight: '700' },
   resultCount: { marginTop: 4 },
+  optionsMenu: { alignSelf: 'flex-start', minWidth: 250, borderWidth: 1, borderRadius: 14, padding: 4, marginBottom: 8 },
+  option: { minHeight: 44, borderRadius: 10, paddingHorizontal: 12, flexDirection: 'row', alignItems: 'center', gap: 10 },
   section: { marginTop: 22 },
   sectionTitle: { fontSize: 18, lineHeight: 24, fontWeight: '700' },
   folderGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: GRID_GAP, marginTop: 10 },

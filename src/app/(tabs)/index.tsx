@@ -25,6 +25,7 @@ import { handleLibraryBack } from '@/utils/library-navigation';
 import {
   libraryBreadcrumbs,
   libraryFolderContents,
+  libraryItemsInFolder,
   matchesLibraryItem,
   parentLibraryLocation,
   sortLibraryItems,
@@ -67,6 +68,12 @@ export default function LibraryScreen() {
   const pendingOpenId = useRef<string | null>(null);
   const activeLocation = location.sourceId && !sources.some((source) => source.id === location.sourceId) ? ROOT_LOCATION : location;
   const driveSource = mode === 'drive' ? sources.find((source) => source.kind === 'drive') : undefined;
+  const folderHasComics = Boolean(driveSource && libraryItemsInFolder(
+    items,
+    activeLocation.sourceId ?? driveSource.id,
+    activeLocation.path,
+    'cbz',
+  ).length);
 
   useFocusEffect(useCallback(() => {
     if (Platform.OS !== 'android') return;
@@ -278,9 +285,11 @@ export default function LibraryScreen() {
     visibleFolders={visibleFolders}
     sources={sources}
     folderWidth={folderWidth}
-    folderAction={driveSource ? <Button loading={bulkDownloading} disabled={bulkDownloading} secondary onPress={() => void downloadFolder()}>
-      {t('downloadAllComics')}
-    </Button> : undefined}
+    folderAction={driveSource ? {
+      disabled: bulkDownloading || !folderHasComics,
+      loading: bulkDownloading,
+      onPress: () => void downloadFolder(),
+    } : undefined}
     onQueryChange={setQuery}
     onFormatChange={(value) => value === 'all' ? showAll() : setFormat(value)}
     onOpenFilters={() => setFiltersOpen(true)}

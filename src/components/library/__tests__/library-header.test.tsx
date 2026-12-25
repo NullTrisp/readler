@@ -43,6 +43,17 @@ it('provides search, format cycling, error recovery, and folder navigation', asy
   expect(alerts).toHaveLength(2);
 });
 
+it('shows only the current Drive folder action under Options and disables it when unavailable', async () => {
+  const onDownload = jest.fn();
+  await act(async () => { renderer = create(<LibraryHeader {...props} folderAction={{ disabled: true, loading: false, onPress: onDownload }} />); });
+  const options = renderer.root.findAllByType(pressable).find((entry) => entry.props.accessibilityLabel === 'options')!;
+  await act(async () => { options.props.onPress(); });
+  const download = renderer.root.findAllByType(pressable).find((entry) => entry.props.accessibilityLabel === 'downloadAllComics')!;
+  expect(download.props.disabled).toBe(true);
+  expect(JSON.stringify(renderer.toJSON())).toContain('downloadAllComics');
+  expect(onDownload).not.toHaveBeenCalled();
+});
+
 it('navigates breadcrumbs and shows a meaningful empty state', async () => {
   const actions = React.createElement('action');
   await act(async () => { renderer = create(<LibraryHeader {...props} query="" error={null} downloadNotice={null} searching={false}

@@ -95,12 +95,21 @@ it('offers a folder-wide comic download in Drive mode and reports its result', a
   await mount();
   const list = renderer.root.findByType('flat-list' as unknown as React.ElementType);
   const action = list.props.ListHeaderComponent.props.folderAction;
-  expect(action.props.children).toBe('downloadAllComics');
-  await act(async () => { await action.props.onPress(); });
+  expect(action.disabled).toBe(false);
+  await act(async () => { await action.onPress(); });
   expect(downloadAllComicsInFolder).toHaveBeenCalledWith([driveBook], 'drive', '', expect.any(Function));
   expect(list.props.ListHeaderComponent.props.downloadNotice).toEqual({
     message: 'folderDownloadComplete', loading: false, error: false,
   });
+});
+
+it('disables the folder download option when the current Drive folder has no comics', async () => {
+  const drivePdf = { ...book, id: 'drive-pdf', sourceId: 'drive', sourceKind: 'drive', format: 'pdf', relativePath: 'Shelf/one.pdf', localUri: null };
+  (useApp as jest.Mock).mockReturnValue({ items: [drivePdf], sources: [{ id: 'drive', name: 'Drive', kind: 'drive' }], loading: false, error: null, refresh, sync,
+    importFiles: jest.fn(), linkFolder: jest.fn(), mode: 'drive', changeLibraryMode: jest.fn(), clearError: jest.fn() });
+  await mount();
+  const list = renderer.root.findByType('flat-list' as unknown as React.ElementType);
+  expect(list.props.ListHeaderComponent.props.folderAction.disabled).toBe(true);
 });
 
 it('shows a failure without opening a Drive book when its download fails', async () => {
