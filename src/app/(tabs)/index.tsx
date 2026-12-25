@@ -25,6 +25,7 @@ import {
   libraryBreadcrumbs,
   libraryFolderContents,
   matchesLibraryItem,
+  parentLibraryLocation,
   sortLibraryItems,
   type LibraryLocation,
   type LibrarySort,
@@ -68,15 +69,7 @@ export default function LibraryScreen() {
     if (Platform.OS !== 'android') return;
     const subscription = BackHandler.addEventListener('hardwareBackPress', () => handleLibraryBack(
       Boolean(activeLocation.sourceId),
-      () => {
-        if (!activeLocation.path) {
-          setLocation(ROOT_LOCATION);
-          return;
-        }
-        const segments = activeLocation.path.split('/').filter(Boolean);
-        segments.pop();
-        setLocation({ sourceId: activeLocation.sourceId, path: segments.join('/') });
-      },
+      () => setLocation(parentLibraryLocation(activeLocation)),
     ));
     return () => subscription.remove();
   }, [activeLocation]));
