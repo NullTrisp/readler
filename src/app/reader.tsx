@@ -30,7 +30,7 @@ export default function ReaderScreen() {
   const pageOffset = useSharedValue(0);
   const reduceMotion = useReducedMotion();
   const pageTransitionStyle = useAnimatedStyle(() => ({
-    transform: [{ translateX: pageOffset.value }],
+    transform: [{ translateX: pageOffset.get() }],
   }));
   const [item, setItem] = useState<LibraryItem | null>(null);
   const [uri, setUri] = useState<string | null>(null);
@@ -106,11 +106,11 @@ export default function ReaderScreen() {
 
   const onLocation = useCallback((nextLocator: ReadingLocator, nextPercent: number) => {
     if (latest.current.locator && nextPercent !== latest.current.percent) {
-      pageOffset.value = nextPercent > latest.current.percent ? 24 : -24;
-      pageOffset.value = withTiming(0, {
+      pageOffset.set(nextPercent > latest.current.percent ? 24 : -24);
+      pageOffset.set(withTiming(0, {
         duration: reduceMotion ? 0 : 180,
         easing: Easing.out(Easing.cubic),
-      });
+      }));
     }
     setLocator(nextLocator); setPercent(nextPercent); latest.current = { locator: nextLocator, percent: nextPercent };
     setBookmarked(bookmarkKeys.current.has(JSON.stringify(nextLocator)));
