@@ -5,6 +5,7 @@ import { useCallback, useEffect, useRef, useState, type PropsWithChildren } from
 import { useTranslation } from 'react-i18next';
 import { ActivityIndicator, Alert, AppState, Platform, Pressable, StyleSheet, View, useWindowDimensions, type PressableProps, type StyleProp, type ViewStyle } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import Animated, { Easing, useAnimatedStyle, useReducedMotion, useSharedValue, withTiming } from 'react-native-reanimated';
 
 import { AppText, Loading, confirmAction, palette } from '@/components/readler-ui';
 import { getLibraryItem, getProgress, getSetting, listBookmarks, saveProgress, setSetting, toggleBookmark, updateItemMetadata } from '@/data/repository';
@@ -26,6 +27,11 @@ export default function ReaderScreen() {
   const { width, height } = useWindowDimensions();
   const { mode, ready, items, sources, refresh } = useApp();
   const reader = useRef<ReaderHandle>(null);
+  const pageOffset = useSharedValue(0);
+  const reduceMotion = useReducedMotion();
+  const pageTransitionStyle = useAnimatedStyle(() => ({
+    transform: [{ translateX: pageOffset.value }],
+  }));
   const [item, setItem] = useState<LibraryItem | null>(null);
   const [uri, setUri] = useState<string | null>(null);
   const [locator, setLocator] = useState<ReadingLocator | null>(null);
@@ -99,11 +105,18 @@ export default function ReaderScreen() {
   }, [persist, sources]);
 
   const onLocation = useCallback((nextLocator: ReadingLocator, nextPercent: number) => {
+    if (latest.current.locator && nextPercent !== latest.current.percent) {
+      pageOffset.value = nextPercent > latest.current.percent ? 24 : -24;
+      pageOffset.value = withTiming(0, {
+        duration: reduceMotion ? 0 : 180,
+        easing: Easing.out(Easing.cubic),
+      });
+    }
     setLocator(nextLocator); setPercent(nextPercent); latest.current = { locator: nextLocator, percent: nextPercent };
     setBookmarked(bookmarkKeys.current.has(JSON.stringify(nextLocator)));
     if (timer.current) clearTimeout(timer.current);
     timer.current = setTimeout(() => void persist(), 800);
-  }, [persist]);
+  }, [pageOffset, persist, reduceMotion]);
 
   const bookmark = async () => {
     const currentLocator = latest.current.locator;
@@ -201,7 +214,9 @@ export default function ReaderScreen() {
     onMetadata,
   };
   return <View style={styles.container}><StatusBar hidden={!controls} style="light" />
-    {item.format === 'cbz' ? <CbzReader ref={reader} {...common} itemId={item.id} rtl={rtl} /> : item.format === 'epub' ? <EpubReader ref={reader} {...common} /> : <PdfReader ref={reader} {...common} />}
+    <Animated.View style={[styles.readerContent, pageTransitionStyle]}>
+      {item.format === 'cbz' ? <CbzReader ref={reader} {...common} itemId={item.id} rtl={rtl} /> : item.format === 'epub' ? <EpubReader ref={reader} {...common} /> : <PdfReader ref={reader} {...common} />}
+    </Animated.View>
     {controls && <SafeAreaView style={[StyleSheet.absoluteFill, styles.chrome]}>
       <View style={styles.top}><ReaderControl accessibilityRole="button" accessibilityLabel={t('back')} onPress={leaveReader} style={styles.circle}>
         <SymbolView name={{ ios: 'chevron.left', android: 'arrow_back', web: 'arrow_back' }} size={22} tintColor="#fff" />
@@ -273,6 +288,7 @@ function ReaderControl({ children, style, onBlur, onFocus, ...props }: PropsWith
 }
 
 const styles = StyleSheet.create({
+  readerContent: { flex: 1 },
   container: { flex: 1, backgroundColor: '#080b12' },
   error: { flex: 1, backgroundColor: '#080b12', alignItems: 'center', justifyContent: 'center', gap: 14, padding: 30 },
   errorTitle: { color: '#fff', textAlign: 'center' },
