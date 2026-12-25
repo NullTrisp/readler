@@ -40,6 +40,7 @@ export default function LibraryScreen() {
     loading,
     error,
     refresh,
+    loadDriveCovers,
     sync,
     importFiles,
     linkFolder,
@@ -64,9 +65,10 @@ export default function LibraryScreen() {
   const activeLocation = location.sourceId && !sources.some((source) => source.id === location.sourceId) ? ROOT_LOCATION : location;
 
   useFocusEffect(useCallback(() => {
-    void refresh().catch(() => undefined);
+    if (mode === 'drive') void loadDriveCovers().catch(() => undefined);
+    else void refresh().catch(() => undefined);
     return () => { pendingOpenId.current = null; };
-  }, [refresh]));
+  }, [loadDriveCovers, mode, refresh]));
 
   const columns = width >= 1400 ? 6 : width >= 1000 ? 4 : width >= 700 ? 3 : 2;
   const contentWidth = Math.min(width, CONTENT_MAX_WIDTH);

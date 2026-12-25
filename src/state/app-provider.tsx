@@ -21,7 +21,7 @@ import {
 } from '@/domain/models';
 import { useNoticeTimeout } from '@/hooks/use-notice-timeout';
 import i18n from '@/i18n';
-import { connectDriveFolder, scanDriveSource, signOutDrive, type DriveFolder } from '@/services/drive';
+import { connectDriveFolder, loadDriveCovers as loadCoversFromDrive, scanDriveSource, signOutDrive, type DriveFolder } from '@/services/drive';
 import { pauseDownload } from '@/services/downloads';
 import { disconnectLocalSource, importLocalFiles, linkAndroidFolder, materializeLocalItem, scanLocalSource } from '@/services/local-source';
 import { extractBookMetadata } from '@/services/book-metadata';
@@ -43,6 +43,7 @@ interface AppContextValue {
   items: LibraryItem[];
   sources: ContentSourceRecord[];
   refresh(filter?: LibraryFilter): Promise<void>;
+  loadDriveCovers(): Promise<void>;
   refreshSources(): Promise<void>;
   importFiles(): Promise<boolean>;
   linkFolder(): Promise<boolean>;
@@ -118,6 +119,14 @@ export function AppProvider({ children }: PropsWithChildren) {
       setLoading(false);
     }
   }, []);
+
+  const loadDriveCovers = useCallback(() => run(async () => {
+    if (modeRef.current !== 'drive') return;
+    const drive = sources.find((source) => source.kind === 'drive');
+    if (!drive) return;
+    await loadCoversFromDrive(drive);
+    await refresh();
+  }), [refresh, run, sources]);
 
   useEffect(() => {
     void (async () => {
@@ -270,9 +279,9 @@ export function AppProvider({ children }: PropsWithChildren) {
   );
 
   const value = useMemo<AppContextValue>(() => ({
-    ready, loading, error, mode, items, sources, refresh, refreshSources, importFiles,
+    ready, loading, error, mode, items, sources, refresh, loadDriveCovers, refreshSources, importFiles,
     linkFolder, changeLibraryMode, connectDrive, disconnectSource, sync, clearError: () => setError(null),
-  }), [ready, loading, error, mode, items, sources, refresh, refreshSources, importFiles, linkFolder, changeLibraryMode, connectDrive, disconnectSource, sync]);
+  }), [ready, loading, error, mode, items, sources, refresh, loadDriveCovers, refreshSources, importFiles, linkFolder, changeLibraryMode, connectDrive, disconnectSource, sync]);
 
   return <AppContext.Provider value={value}>{children}</AppContext.Provider>;
 }

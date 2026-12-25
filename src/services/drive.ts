@@ -109,6 +109,13 @@ export async function scanDriveSource(source: ContentSourceRecord) {
   const items: ScanItem[] = [];
   await walkDrive(source.rootRef, '', items);
   await replaceSourceItems(source, items);
+  await loadDriveCovers(source);
+  return items;
+}
+
+/** Load available Drive covers for indexed items without rescanning folders or downloading books. */
+export async function loadDriveCovers(source: ContentSourceRecord) {
+  if (source.kind !== 'drive') return;
   const library = await listLibrary();
   const sourceItems = library.filter((item) => item.sourceId === source.id && item.sourceKind === 'drive');
   let next = 0;
@@ -126,7 +133,6 @@ export async function scanDriveSource(source: ContentSourceRecord) {
       }
     }
   }));
-  return items;
 }
 
 async function walkDrive(folderId: string, path: string, items: ScanItem[]) {

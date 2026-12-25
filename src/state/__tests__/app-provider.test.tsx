@@ -2,7 +2,7 @@ import React from 'react';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
 import { AppProvider, useApp } from '../app-provider';
-import { connectDriveFolder, scanDriveSource, signOutDrive } from '@/services/drive';
+import { connectDriveFolder, loadDriveCovers, scanDriveSource, signOutDrive } from '@/services/drive';
 import { syncReadingState } from '@/services/sync';
 import { getSetting, listLibrary, listSources, removeSource, setSetting, updateItemMetadata } from '@/data/repository';
 import { disconnectLocalSource, importLocalFiles, linkAndroidFolder, scanLocalSource } from '@/services/local-source';
@@ -16,7 +16,7 @@ jest.mock('@/data/repository', () => ({
   setSetting: jest.fn(), updateItemMetadata: jest.fn(),
 }));
 jest.mock('@/services/drive', () => ({
-  connectDriveFolder: jest.fn(), scanDriveSource: jest.fn(), signOutDrive: jest.fn(),
+  connectDriveFolder: jest.fn(), loadDriveCovers: jest.fn(), scanDriveSource: jest.fn(), signOutDrive: jest.fn(),
 }));
 jest.mock('@/services/downloads', () => ({ pauseDownload: jest.fn() }));
 jest.mock('@/services/local-source', () => ({
@@ -93,6 +93,22 @@ test('keeps Drive and local sources isolated when switching modes and syncing', 
   expect(signOutDrive).not.toHaveBeenCalled();
   expect(removeSource).not.toHaveBeenCalled();
   expect(mockReplace).toHaveBeenCalledWith('/(tabs)');
+  await act(async () => renderer.unmount());
+});
+
+test('loads Drive covers for the active source without running a full sync', async () => {
+  const drive = { id: 'drive', kind: 'drive', rootRef: 'root', lastScanAt: '2026-01-01' };
+  (getSetting as jest.Mock).mockResolvedValue('drive');
+  (listSources as jest.Mock).mockResolvedValue([drive]);
+  (loadDriveCovers as jest.Mock).mockResolvedValue(undefined);
+  let renderer!: ReactTestRenderer;
+  await act(async () => { renderer = create(<AppProvider><Consumer /></AppProvider>); });
+
+  await act(async () => { await app.loadDriveCovers(); });
+
+  expect(loadDriveCovers).toHaveBeenCalledWith(drive);
+  expect(scanDriveSource).not.toHaveBeenCalled();
+  expect(syncReadingState).not.toHaveBeenCalled();
   await act(async () => renderer.unmount());
 });
 

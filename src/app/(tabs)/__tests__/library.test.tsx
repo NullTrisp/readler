@@ -4,7 +4,7 @@ import LibraryScreen from '../index';
 import { useApp } from '@/state/app-provider';
 import { getDownload } from '@/data/repository';
 import { startDownload } from '@/services/downloads';
-import { router } from 'expo-router';
+import { router, useFocusEffect } from 'expo-router';
 
 jest.mock('expo-router', () => ({ router: { push: jest.fn() }, useFocusEffect: jest.fn() }));
 jest.mock('react-i18next', () => ({ useTranslation: () => ({ t: (key: string) => key }) }));
@@ -23,6 +23,7 @@ jest.mock('@/services/downloads', () => ({ startDownload: jest.fn() }));
 jest.mock('@/data/repository', () => ({ getDownload: jest.fn() }));
 
 const refresh = jest.fn();
+const loadDriveCovers = jest.fn();
 const sync = jest.fn();
 const book = { id: 'one', sourceId: 'local', sourceKind: 'web-import', title: 'Book One', name: 'one.cbz', format: 'cbz', relativePath: 'one.cbz', status: 'unread', localUri: 'file://one', progress: 0, subjects: [] };
 const source = { id: 'local', name: 'Local', kind: 'web-import' };
@@ -32,12 +33,28 @@ beforeEach(() => {
   jest.clearAllMocks();
   (globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
   refresh.mockResolvedValue(undefined);
+  loadDriveCovers.mockResolvedValue(undefined);
   sync.mockResolvedValue(undefined);
+  (useFocusEffect as jest.Mock).mockImplementation(() => undefined);
   (useApp as jest.Mock).mockReturnValue({ items: [book], sources: [source], loading: false, error: null, refresh, sync,
+    loadDriveCovers,
     importFiles: jest.fn(), linkFolder: jest.fn(), mode: 'local', changeLibraryMode: jest.fn(), clearError: jest.fn() });
 });
 afterEach(async () => { if (renderer) await act(async () => renderer.unmount()); });
 async function mount() { await act(async () => { renderer = create(<LibraryScreen />); }); }
+
+it('loads missing Drive covers when the library screen receives focus', async () => {
+  const driveSource = { id: 'drive', name: 'Drive', kind: 'drive' };
+  const driveBook = { ...book, id: 'drive-book', sourceId: 'drive', sourceKind: 'drive', localUri: null };
+  (useApp as jest.Mock).mockReturnValue({ items: [driveBook], sources: [driveSource], loading: false, error: null, refresh, sync,
+    loadDriveCovers, importFiles: jest.fn(), linkFolder: jest.fn(), mode: 'drive', changeLibraryMode: jest.fn(), clearError: jest.fn() });
+  (useFocusEffect as jest.Mock).mockImplementationOnce((callback: () => void) => callback());
+
+  await mount();
+
+  expect(loadDriveCovers).toHaveBeenCalledTimes(1);
+  expect(refresh).not.toHaveBeenCalled();
+});
 
 it('filters and searches books and restores results when search is cleared', async () => {
   await mount();

@@ -2,7 +2,7 @@ import type { ContentSourceRecord, LibraryItem } from '@/domain/models';
 import { getDriveAccessToken } from '../drive-auth';
 import { listLibrary, replaceSourceItems, updateItemMetadata } from '@/data/repository';
 import { cacheDriveCover } from '../drive-cover';
-import { deleteAppDataFile, scanDriveSource, uploadDriveState } from '../drive';
+import { deleteAppDataFile, loadDriveCovers, scanDriveSource, uploadDriveState } from '../drive';
 
 jest.mock('expo-crypto', () => ({ randomUUID: () => 'new-source' }));
 jest.mock('../drive-auth', () => ({
@@ -80,6 +80,20 @@ it('rejects a missing Drive root and tolerates optional cover failures', async (
 
   await expect(scanDriveSource(source)).resolves.toHaveLength(1);
   expect(updateItemMetadata).not.toHaveBeenCalled();
+});
+
+it('loads pending covers from indexed Drive rows without listing Drive folders', async () => {
+  const pending = makeItem({ id: 'pending', providerKey: 'pending', coverUri: null });
+  (listLibrary as jest.Mock).mockResolvedValue([pending]);
+  (cacheDriveCover as jest.Mock).mockResolvedValue('file:///covers/pending.jpg');
+
+  await loadDriveCovers(source);
+
+  expect(globalThis.fetch).toBe(originalFetch);
+  expect(cacheDriveCover).toHaveBeenCalledWith(pending);
+  expect(updateItemMetadata).toHaveBeenCalledWith('pending', { coverUri: 'file:///covers/pending.jpg' }, {
+    providerKey: 'pending', size: 100, modifiedAt: '2026-01-01T00:00:00.000Z',
+  });
 });
 
 it('recreates a sync snapshot when its cached Drive file ID is stale', async () => {
