@@ -4,6 +4,7 @@ import LibraryScreen from '../index';
 import { useApp } from '@/state/app-provider';
 import { getDownload } from '@/data/repository';
 import { startDownload } from '@/services/downloads';
+import { downloadAllComicsInFolder } from '@/services/download-folder';
 import { router } from 'expo-router';
 
 jest.mock('expo-router', () => ({ router: { push: jest.fn() }, useFocusEffect: jest.fn() }));
@@ -20,6 +21,7 @@ jest.mock('@/components/library/library-header', () => ({ LibraryHeader: 'librar
 jest.mock('@/components/readler-ui', () => ({ Screen: 'screen', Button: 'button', useReadlerTheme: () => ({ primary: 'green' }) }));
 jest.mock('@/state/app-provider', () => ({ useApp: jest.fn(), canLinkFolder: true }));
 jest.mock('@/services/downloads', () => ({ startDownload: jest.fn() }));
+jest.mock('@/services/download-folder', () => ({ downloadAllComicsInFolder: jest.fn() }));
 jest.mock('@/data/repository', () => ({ getDownload: jest.fn() }));
 
 const refresh = jest.fn();
@@ -77,6 +79,23 @@ it('downloads a Drive book before opening it', async () => {
   expect(startDownload).toHaveBeenCalledWith(driveBook, expect.any(Function));
   expect(getDownload).toHaveBeenCalledWith('drive-book');
   expect(router.push).toHaveBeenCalledWith({ pathname: '/reader', params: { id: 'drive-book' } });
+});
+
+it('offers a folder-wide comic download in Drive mode and reports its result', async () => {
+  const driveBook = { ...book, sourceId: 'drive', sourceKind: 'drive', relativePath: 'Shelf/one.cbz', localUri: null };
+  const driveSource = { id: 'drive', name: 'Drive', kind: 'drive' };
+  (useApp as jest.Mock).mockReturnValue({ items: [driveBook], sources: [driveSource], loading: false, error: null, refresh, sync,
+    importFiles: jest.fn(), linkFolder: jest.fn(), mode: 'drive', changeLibraryMode: jest.fn(), clearError: jest.fn() });
+  (downloadAllComicsInFolder as jest.Mock).mockResolvedValue({ downloaded: 1, failed: 0, skipped: 0 });
+  await mount();
+  const list = renderer.root.findByType('flat-list' as unknown as React.ElementType);
+  const action = list.props.ListHeaderComponent.props.folderAction;
+  expect(action.props.children).toBe('downloadAllComics');
+  await act(async () => { await action.props.onPress(); });
+  expect(downloadAllComicsInFolder).toHaveBeenCalledWith([driveBook], 'drive', '', expect.any(Function));
+  expect(list.props.ListHeaderComponent.props.downloadNotice).toEqual({
+    message: 'folderDownloadComplete', loading: false, error: false,
+  });
 });
 
 it('shows a failure without opening a Drive book when its download fails', async () => {

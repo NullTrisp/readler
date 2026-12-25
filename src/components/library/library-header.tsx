@@ -40,6 +40,7 @@ export function LibraryHeader({
   visibleFolders,
   sources,
   folderWidth,
+  folderAction,
   onQueryChange,
   onFormatChange,
   onOpenFilters,
@@ -61,6 +62,7 @@ export function LibraryHeader({
   visibleFolders: LibraryFolderNode[];
   sources: ContentSourceRecord[];
   folderWidth: number;
+  folderAction?: ReactNode;
   onQueryChange(value: string): void;
   onFormatChange(value: ContentFormat | 'all'): void;
   onOpenFilters(): void;
@@ -141,6 +143,8 @@ export function LibraryHeader({
     <AppText accessibilityLiveRegion="polite" muted style={styles.resultCount}>
       {searching ? t('globalResultCount', { count: visibleBookCount }) : t('resultCount', { count: visibleBookCount })}
     </AppText>
+
+    {folderAction}
 
     {visibleFolders.length > 0 ? <View style={styles.section}>
       <AppText style={styles.sectionTitle}>{t('folders')}</AppText>

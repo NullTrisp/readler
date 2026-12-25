@@ -138,6 +138,13 @@ export function libraryFolderContents(
   };
 }
 
+export function libraryItemsInFolder(items: readonly LibraryItem[], sourceId: string, path: string, format?: ContentFormat) {
+  const folder = normalizeFolderPath(path);
+  const prefix = folder ? `${folder}/` : '';
+  return items.filter((item) => item.sourceId === sourceId && (!format || item.format === format) &&
+    (folderPathForItem(item) === folder || item.relativePath.replace(/\\/g, '/').startsWith(prefix)));
+}
+
 export function libraryBreadcrumbs(location: LibraryLocation): LibraryBreadcrumb[] {
   const segments = normalizeFolderPath(location.path).split('/').filter(Boolean);
   return segments.map((name, index) => ({ name, path: segments.slice(0, index + 1).join('/') }));

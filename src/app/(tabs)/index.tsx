@@ -19,6 +19,7 @@ import { getDownload } from '@/data/repository';
 import { downloadIsReady, type ContentFormat, type LibraryItem, type ReadingStatus } from '@/domain/models';
 import { useNoticeTimeout } from '@/hooks/use-notice-timeout';
 import { startDownload } from '@/services/downloads';
+import { downloadAllComicsInFolder } from '@/services/download-folder';
 import { canLinkFolder, useApp } from '@/state/app-provider';
 import {
   libraryBreadcrumbs,
@@ -57,11 +58,13 @@ export default function LibraryScreen() {
   const [filtersOpen, setFiltersOpen] = useState(false);
   const [openingId, setOpeningId] = useState<string | null>(null);
   const [downloadingIds, setDownloadingIds] = useState<string[]>([]);
+  const [bulkDownloading, setBulkDownloading] = useState(false);
   const [downloadNotice, setDownloadNotice] = useState<DownloadNotice | null>(null);
   useNoticeTimeout(downloadNotice, setDownloadNotice);
   const opening = useRef(false);
   const pendingOpenId = useRef<string | null>(null);
   const activeLocation = location.sourceId && !sources.some((source) => source.id === location.sourceId) ? ROOT_LOCATION : location;
+  const driveSource = mode === 'drive' ? sources.find((source) => source.kind === 'drive') : undefined;
 
   useFocusEffect(useCallback(() => {
     void refresh().catch(() => undefined);
@@ -122,6 +125,27 @@ export default function LibraryScreen() {
   const showAll = () => {
     resetFilters();
     setLocation(ROOT_LOCATION);
+  };
+
+  const downloadFolder = async () => {
+    if (!driveSource || bulkDownloading) return;
+    setBulkDownloading(true);
+    try {
+      const result = await downloadAllComicsInFolder(
+        items,
+        activeLocation.sourceId ?? driveSource.id,
+        activeLocation.path,
+        () => void refresh().catch(() => undefined),
+      );
+      await refresh().catch(() => undefined);
+      setDownloadNotice({
+        message: t('folderDownloadComplete', { ...result }),
+        loading: false,
+        error: result.failed > 0,
+      });
+    } finally {
+      setBulkDownloading(false);
+    }
   };
 
   const open = useCallback(async (item: LibraryItem) => {
@@ -243,6 +267,9 @@ export default function LibraryScreen() {
     visibleFolders={visibleFolders}
     sources={sources}
     folderWidth={folderWidth}
+    folderAction={driveSource ? <Button loading={bulkDownloading} disabled={bulkDownloading} secondary onPress={() => void downloadFolder()}>
+      {t('downloadAllComics')}
+    </Button> : undefined}
     onQueryChange={setQuery}
     onFormatChange={(value) => value === 'all' ? showAll() : setFormat(value)}
     onOpenFilters={() => setFiltersOpen(true)}
