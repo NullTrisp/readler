@@ -2,7 +2,8 @@ import { randomUUID } from 'expo-crypto';
 
 import type { ContentSourceRecord, ScanItem, SyncEnvelopeV1 } from '@/domain/models';
 import { formatFromName } from '@/domain/models';
-import { replaceSourceItems, saveSource } from '@/data/repository';
+import { listLibrary, replaceSourceItems, saveSource, updateItemMetadata } from '@/data/repository';
+import { cacheDriveCover } from './drive-cover';
 
 import {
   DRIVE_SCOPES,
@@ -108,6 +109,23 @@ export async function scanDriveSource(source: ContentSourceRecord) {
   const items: ScanItem[] = [];
   await walkDrive(source.rootRef, '', items);
   await replaceSourceItems(source, items);
+  const library = await listLibrary();
+  const sourceItems = library.filter((item) => item.sourceId === source.id && item.sourceKind === 'drive');
+  let next = 0;
+  await Promise.all(Array.from({ length: Math.min(3, sourceItems.length) }, async () => {
+    while (next < sourceItems.length) {
+      const item = sourceItems[next++];
+      if (item.coverExtractionVersion > 0 || item.coverUri?.startsWith('file://')) continue;
+      try {
+        const coverUri = await cacheDriveCover(item);
+        if (coverUri) await updateItemMetadata(item.id, { coverUri }, {
+          providerKey: item.providerKey, size: item.size, modifiedAt: item.modifiedAt,
+        });
+      } catch {
+        // Cover extraction is optional; the Drive thumbnail or placeholder remains usable.
+      }
+    }
+  }));
   return items;
 }
 

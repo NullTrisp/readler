@@ -37,7 +37,7 @@ function setup(files: Record<string, string> = {}, options: { password?: boolean
       this.size = 10;
     }
     async text() { return files[this.uri.split('/contents/')[1]] ?? ''; }
-    async copy(destination: File) { copies.push(`${this.uri} -> ${destination.uri}`); }
+    async copy(destination: File) { copies.push(`${this.uri} -> ${destination.uri}`); destination.exists = true; }
     delete() {}
   }
   const unzip = jest.fn(async () => 'contents');
@@ -47,6 +47,17 @@ function setup(files: Record<string, string> = {}, options: { password?: boolean
   jest.doMock('react-native-zip-archive', () => ({
     isPasswordProtected: jest.fn(async () => options.password ?? false),
     getUncompressedSize: jest.fn(async () => options.expanded ?? 100), unzip,
+  }));
+  jest.doMock('expo-image-manipulator', () => ({
+    ImageManipulator: { manipulate: jest.fn((uri: string) => ({
+      resize: jest.fn(),
+      renderAsync: jest.fn(async () => ({ saveAsync: jest.fn(async () => ({ uri })) })),
+    })) },
+    SaveFormat: { JPEG: 'jpeg' },
+  }));
+  jest.doMock('@/data/repository', () => ({
+    getSetting: jest.fn(async () => '256'),
+    invalidateCoverCacheFiles: jest.fn(async () => undefined),
   }));
   const { extractBookMetadata } = jest.requireActual<typeof import('../book-metadata')>('../book-metadata');
   return { extractBookMetadata, removed, copies, unzip };

@@ -1,6 +1,6 @@
 import type { ContentSourceRecord, ScanItem } from '@/domain/models';
 import { getDatabase } from '../database';
-import { deleteDriveReadingState, getLibraryItem, listLibrary, replaceSourceItems, updateItemMetadata } from '../repository';
+import { deleteDriveReadingState, getLibraryItem, invalidateCoverCacheFiles, listLibrary, replaceSourceItems, updateItemMetadata } from '../repository';
 
 jest.mock('expo-crypto', () => ({ randomUUID: () => 'new-item-id' }));
 jest.mock('../database', () => ({ getDatabase: jest.fn() }));
@@ -163,6 +163,14 @@ describe('metadata updates and search', () => {
     expect(sql).toContain('cover_extraction_version=?');
     expect(args[0]).toBeNull();
     expect(args[1]).toBe(1);
+  });
+
+  it('invalidates evicted cover references so enrichment can recreate them', async () => {
+    await invalidateCoverCacheFiles(['file://covers/old.jpg', 'file://covers/older.jpg']);
+    const [sql, ...args] = database.runAsync.mock.calls[0];
+    expect(sql).toContain('cover_uri=NULL, cover_extraction_version=0');
+    expect(sql).toContain('cover_uri IN (?, ?)');
+    expect(args.slice(1)).toEqual(['file://covers/old.jpg', 'file://covers/older.jpg']);
   });
 
   it('guards background metadata writes with the source fingerprint', async () => {

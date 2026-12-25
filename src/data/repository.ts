@@ -338,6 +338,21 @@ export async function updateItemMetadata(
   await database.runAsync(`UPDATE library_items SET ${updates.join(', ')} WHERE ${where}`, ...args);
 }
 
+/** Clear references to cache files that have been evicted, so enrichment can recreate them. */
+export async function invalidateCoverCacheFiles(uris: readonly string[]) {
+  if (!uris.length) return;
+  const database = await getDatabase();
+  for (let offset = 0; offset < uris.length; offset += 500) {
+    const batch = uris.slice(offset, offset + 500);
+    const placeholders = batch.map(() => '?').join(', ');
+    await database.runAsync(
+      `UPDATE library_items SET cover_uri=NULL, cover_extraction_version=0, updated_at=? WHERE cover_uri IN (${placeholders})`,
+      now(),
+      ...batch,
+    );
+  }
+}
+
 function serializeSubjects(subjects: readonly string[] | null | undefined) {
   const normalized = Array.from(new Set((subjects ?? []).map((subject) => subject.trim()).filter(Boolean)));
   return JSON.stringify(normalized);

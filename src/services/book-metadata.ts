@@ -1,10 +1,12 @@
 import { Directory, File, Paths } from 'expo-file-system';
+import { ImageManipulator, SaveFormat } from 'expo-image-manipulator';
 import { getUncompressedSize, isPasswordProtected, unzip } from 'react-native-zip-archive';
 
 import type { BookMetadata, LibraryItem } from '@/domain/models';
 import { parseComicInfo } from '@/utils/comic-info';
 import { parseEpubContainer, parseEpubPackage, resolveEpubResource } from '@/utils/epub-metadata';
 import { naturalCompare } from '@/utils/natural-sort';
+import { getSetting, invalidateCoverCacheFiles } from '@/data/repository';
 
 export type ExtractedBookMetadata = Partial<BookMetadata> & { coverUri?: string | null };
 
@@ -13,6 +15,9 @@ const MAX_UNCOMPRESSED_BYTES = 2 * 1024 * 1024 * 1024;
 const MAX_ARCHIVE_ENTRIES = 10_000;
 const MAX_XML_BYTES = 2 * 1024 * 1024;
 const MAX_COVER_BYTES = 64 * 1024 * 1024;
+const DEFAULT_COVER_CACHE_MB = 256;
+const COVER_WIDTH = 320;
+const COVER_HEIGHT = 480;
 const IMAGE_PATTERN = /\.(?:avif|gif|jpe?g|png|svg|webp)$/i;
 
 interface ExtractedFile {
@@ -130,14 +135,47 @@ async function persistCover(item: LibraryItem, source: File) {
   if (!covers.exists) covers.create({ intermediates: true });
   const itemKey = stableHash(item.id);
   const fingerprint = stableHash(`${item.providerKey}|${item.size ?? ''}|${item.modifiedAt ?? ''}|${source.name}|${source.size}`);
-  const destination = new File(covers, `${itemKey}-${fingerprint}.${extension}`);
-  if (!destination.exists) await source.copy(destination, { overwrite: true });
+  const destination = new File(covers, `${itemKey}-${fingerprint}.jpg`);
+  if (!destination.exists) {
+    const context = ImageManipulator.manipulate(source.uri);
+    context.resize({ width: COVER_WIDTH, height: COVER_HEIGHT });
+    const image = await context.renderAsync();
+    const result = await image.saveAsync({ format: SaveFormat.JPEG, compress: 0.78 });
+    await new File(result.uri).copy(destination, { overwrite: true });
+  }
 
   for (const entry of covers.list()) {
     if (entry instanceof Directory || entry.uri === destination.uri) continue;
     if (entry.name.startsWith(`${itemKey}-`)) entry.delete();
   }
-  return destination.uri;
+  await enforceCoverCacheLimit(covers, destination.uri);
+  return destination.exists ? destination.uri : null;
+}
+
+async function enforceCoverCacheLimit(covers: Directory, protectedUri: string) {
+  const setting = await getSetting('coverCacheLimitMb');
+  const parsed = Number(setting);
+  const limit = Number.isFinite(parsed) && parsed > 0 ? parsed : DEFAULT_COVER_CACHE_MB;
+  const files = covers.list().filter((entry): entry is File => entry instanceof File);
+  const details = await Promise.all(files.map(async (file) => ({ file, size: file.size, modified: file.modificationTime ?? 0 })));
+  let total = details.reduce((sum, entry) => sum + entry.size, 0);
+  const removed: string[] = [];
+  for (const entry of details.filter(({ file }) => file.uri !== protectedUri).sort((a, b) => a.modified - b.modified)) {
+    if (total <= limit * 1024 * 1024) break;
+    if (entry.file.exists) {
+      entry.file.delete();
+      removed.push(entry.file.uri);
+    }
+    total -= entry.size;
+  }
+  if (total > limit * 1024 * 1024) {
+    const protectedFile = new File(protectedUri);
+    if (protectedFile.exists) {
+      protectedFile.delete();
+      removed.push(protectedUri);
+    }
+  }
+  await invalidateCoverCacheFiles(removed);
 }
 
 function emptyMetadata(): BookMetadata {
