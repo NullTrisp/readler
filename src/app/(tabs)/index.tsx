@@ -146,23 +146,16 @@ export default function LibraryScreen() {
     setLocation(ROOT_LOCATION);
   };
 
-  const downloadFolder = async () => {
+  const runFolderAction = async (
+    action: 'download' | 'remove',
+    workingMessage: string,
+    task: (sourceId: string, path: string) => Promise<void>,
+  ) => {
     if (!driveSource || bulkAction) return;
-    setBulkAction('download');
-    setDownloadNotice({ message: t('downloadFolderWorking'), loading: true });
+    setBulkAction(action);
+    setDownloadNotice({ message: workingMessage, loading: true });
     try {
-      const result = await downloadAllBooksInFolder(
-        items,
-        activeLocation.sourceId ?? driveSource.id,
-        activeLocation.path,
-        () => void refresh().catch(() => undefined),
-      );
-      await refresh().catch(() => undefined);
-      setDownloadNotice({
-        message: t('folderDownloadComplete', { ...result }),
-        loading: false,
-        error: result.failed > 0,
-      });
+      await task(activeLocation.sourceId ?? driveSource.id, activeLocation.path);
     } catch (caught) {
       setDownloadNotice({
         message: t('downloadActionFailed', { message: caught instanceof Error ? caught.message : String(caught) }),
@@ -174,33 +167,35 @@ export default function LibraryScreen() {
     }
   };
 
-  const removeFolderDownloads = async () => {
-    if (!driveSource || bulkAction) return;
-    setBulkAction('remove');
-    setDownloadNotice({ message: t('removeFolderDownloadsWorking'), loading: true });
-    try {
-      const result = await removeAllDownloadsInFolder(
-        items,
-        activeLocation.sourceId ?? driveSource.id,
-        activeLocation.path,
-        () => void refresh().catch(() => undefined),
-      );
-      await refresh().catch(() => undefined);
-      setDownloadNotice({
-        message: t('folderDownloadsRemoved', { ...result }),
-        loading: false,
-        error: result.failed > 0,
-      });
-    } catch (caught) {
-      setDownloadNotice({
-        message: t('downloadActionFailed', { message: caught instanceof Error ? caught.message : String(caught) }),
-        loading: false,
-        error: true,
-      });
-    } finally {
-      setBulkAction(null);
-    }
-  };
+  const downloadFolder = () => runFolderAction('download', t('downloadFolderWorking'), async (sourceId, path) => {
+    const result = await downloadAllBooksInFolder(
+      items,
+      sourceId,
+      path,
+      () => void refresh().catch(() => undefined),
+    );
+    await refresh().catch(() => undefined);
+    setDownloadNotice({
+      message: t('folderDownloadComplete', { ...result }),
+      loading: false,
+      error: result.failed > 0,
+    });
+  });
+
+  const removeFolderDownloads = () => runFolderAction('remove', t('removeFolderDownloadsWorking'), async (sourceId, path) => {
+    const result = await removeAllDownloadsInFolder(
+      items,
+      sourceId,
+      path,
+      () => void refresh().catch(() => undefined),
+    );
+    await refresh().catch(() => undefined);
+    setDownloadNotice({
+      message: t('folderDownloadsRemoved', { ...result }),
+      loading: false,
+      error: result.failed > 0,
+    });
+  });
 
   const open = useCallback(async (item: LibraryItem) => {
     if (opening.current) return;
