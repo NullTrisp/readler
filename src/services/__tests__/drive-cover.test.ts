@@ -98,9 +98,9 @@ it('uses the declared EPUB cover and caches a credentialed PDF thumbnail', async
   expect(readZipEntry).toHaveBeenCalledWith(expect.objectContaining({ name: 'OPS/Images/cover.png' }), expect.any(Function));
   await expect(cacheDriveCover(item({ format: 'pdf', coverUri: 'https://drive.example/thumbnail' })))
     .resolves.toContain('/documents/covers/drive-');
-  expect(fetchMock).toHaveBeenCalledWith('https://drive.example/thumbnail', {
-    headers: { Authorization: 'Bearer drive-token' },
-  });
+  expect(fetchMock).toHaveBeenCalledWith('https://drive.example/thumbnail', expect.objectContaining({
+    headers: { Authorization: 'Bearer drive-token' }, signal: expect.any(AbortSignal),
+  }));
 });
 
 it('returns no cover for unsupported items, missing covers, or failed thumbnails', async () => {

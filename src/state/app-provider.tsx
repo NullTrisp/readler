@@ -247,7 +247,14 @@ export function AppProvider({ children }: PropsWithChildren) {
       if (modeRef.current === 'local') return;
       const existing = (await listSources()).find((source) => source.kind === 'drive');
       if (existing) await removeSource(existing.id);
-      const source = await connectDriveFolder(folder, accountId);
+      let source: ContentSourceRecord;
+      try {
+        source = await connectDriveFolder(folder, accountId, (progress) => {
+          setCoverLoadProgress(progress.total > 0 ? progress : null);
+        });
+      } finally {
+        setCoverLoadProgress(null);
+      }
       await setSetting('onboardingComplete', 'true');
       await activateMode('drive');
       router.replace('/');

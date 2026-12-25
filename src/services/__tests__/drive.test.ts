@@ -56,8 +56,9 @@ it('scans nested Drive folders and caches covers for supported formats', async (
   ];
   (listLibrary as jest.Mock).mockResolvedValue(books);
   (cacheDriveCover as jest.Mock).mockImplementation(async (item: LibraryItem) => `file:///covers/${item.id}.jpg`);
+  const progress = jest.fn();
 
-  const scanned = await scanDriveSource(source);
+  const scanned = await scanDriveSource(source, progress);
 
   expect(getDriveAccessToken).toHaveBeenCalledTimes(2);
   expect(scanned).toEqual(expect.arrayContaining([
@@ -67,6 +68,8 @@ it('scans nested Drive folders and caches covers for supported formats', async (
   ]));
   expect(cacheDriveCover).toHaveBeenCalledTimes(3);
   expect(updateItemMetadata).toHaveBeenCalledTimes(3);
+  expect(progress).toHaveBeenNthCalledWith(1, { completed: 0, total: 3 });
+  expect(progress).toHaveBeenNthCalledWith(4, { completed: 3, total: 3 });
   expect(replaceSourceItems).toHaveBeenCalledWith(source, expect.any(Array));
 });
 

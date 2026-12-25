@@ -4,7 +4,7 @@ import { readDriveRange } from '../drive-range';
 jest.mock('../drive-auth', () => ({ getDriveAccessToken: jest.fn(async () => 'access-token') }));
 
 const originalFetch = globalThis.fetch;
-afterEach(() => { globalThis.fetch = originalFetch; jest.clearAllMocks(); });
+afterEach(() => { jest.useRealTimers(); globalThis.fetch = originalFetch; jest.clearAllMocks(); });
 
 it('requests authenticated inclusive byte ranges and validates Drive’s response', async () => {
   const fetch = jest.fn().mockResolvedValue({
@@ -16,7 +16,7 @@ it('requests authenticated inclusive byte ranges and validates Drive’s respons
   await expect(readDriveRange('file id', 4, 6)).resolves.toEqual(Uint8Array.from([1, 2, 3]));
   expect(fetch).toHaveBeenCalledWith(
     'https://www.googleapis.com/drive/v3/files/file%20id?alt=media',
-    { headers: { Authorization: 'Bearer access-token', Range: 'bytes=4-6' } },
+    expect.objectContaining({ headers: { Authorization: 'Bearer access-token', Range: 'bytes=4-6' }, signal: expect.any(AbortSignal) }),
   );
   expect(getDriveAccessToken).toHaveBeenCalledTimes(1);
 });
@@ -40,4 +40,19 @@ it('rejects invalid requested ranges before making a request', async () => {
   globalThis.fetch = fetch as unknown as typeof globalThis.fetch;
   await expect(readDriveRange('id', 4, 3)).rejects.toThrow('Invalid byte range');
   expect(fetch).not.toHaveBeenCalled();
+});
+
+it('aborts and rejects a Drive range request that does not settle', async () => {
+  jest.useFakeTimers();
+  globalThis.fetch = jest.fn((_url, init) => new Promise((_resolve, reject) => {
+    init?.signal?.addEventListener('abort', () => reject(new Error('aborted')));
+  })) as unknown as typeof globalThis.fetch;
+
+  const pending = readDriveRange('file-id', 0, 3);
+  const assertion = expect(pending).rejects.toThrow('Drive cover request timed out');
+  await jest.advanceTimersByTimeAsync(20_000);
+
+  await assertion;
+  expect(globalThis.fetch).toHaveBeenCalledWith(expect.any(String), expect.objectContaining({ signal: expect.any(AbortSignal) }));
+  jest.useRealTimers();
 });

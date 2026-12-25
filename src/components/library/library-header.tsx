@@ -156,12 +156,12 @@ export function LibraryHeader({
     {mode === 'drive' && coverLoadProgress && coverLoadProgress.total > 0 ? <View
       accessibilityRole="progressbar"
       accessibilityLiveRegion="polite"
-      accessibilityLabel={t('loadingCovers', coverLoadProgress)}
+      accessibilityLabel={t('loadingCovers', { completed: coverLoadProgress.completed, total: coverLoadProgress.total })}
       accessibilityValue={{ min: 0, max: coverLoadProgress.total, now: coverLoadProgress.completed }}
       style={[styles.downloadBanner, { backgroundColor: colors.primaryContainer, borderColor: colors.primaryContainer }]}>
       <ActivityIndicator color={colors.onPrimaryContainer} />
       <AppText style={{ color: colors.onPrimaryContainer, flex: 1 }}>
-        {t('loadingCovers', coverLoadProgress)}
+        {t('loadingCovers', { completed: coverLoadProgress.completed, total: coverLoadProgress.total })}
       </AppText>
     </View> : null}
 

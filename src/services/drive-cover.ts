@@ -7,6 +7,7 @@ import { getSetting, invalidateCoverCacheFiles } from '@/data/repository';
 import { readDriveRange } from './drive-range';
 import { getDriveAccessToken } from './drive-auth';
 import { listZipEntries, readZipEntry } from './partial-zip';
+import { withTimeoutSignal } from './with-timeout';
 
 const IMAGE = /\.(?:avif|gif|jpe?g|png|webp)$/i;
 
@@ -16,10 +17,20 @@ export async function cacheDriveCover(item: LibraryItem): Promise<string | null>
   let mime = 'image/jpeg';
   if (item.format === 'pdf') {
     if (!item.coverUri) return null;
-    const response = await fetch(item.coverUri, { headers: { Authorization: `Bearer ${await getDriveAccessToken()}` } });
-    if (!response.ok) return null;
-    mime = response.headers.get('content-type')?.split(';')[0] || mime;
-    bytes = new Uint8Array(await response.arrayBuffer());
+    const token = await getDriveAccessToken();
+    const result = await withTimeoutSignal(async (signal) => {
+      const response = await fetch(item.coverUri!, {
+        headers: { Authorization: `Bearer ${token}` },
+        signal,
+      });
+      if (!response.ok) return null;
+      const contentType = response.headers.get('content-type')?.split(';')[0] || 'image/jpeg';
+      const imageBytes = new Uint8Array(await response.arrayBuffer());
+      return { bytes: imageBytes, mime: contentType };
+    });
+    if (!result) return null;
+    mime = result.mime;
+    bytes = result.bytes;
     if (bytes.length > 16 * 1024 * 1024) return null;
   } else {
     if (!item.size || item.size < 22) return null;

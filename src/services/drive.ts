@@ -4,6 +4,7 @@ import type { ContentSourceRecord, ScanItem, SyncEnvelopeV1 } from '@/domain/mod
 import { formatFromName } from '@/domain/models';
 import { listLibrary, replaceSourceItems, saveSource, updateItemMetadata } from '@/data/repository';
 import { cacheDriveCover } from './drive-cover';
+import { withTimeoutSignal } from './with-timeout';
 
 import {
   DRIVE_SCOPES,
@@ -41,12 +42,15 @@ interface DriveFile {
 
 async function driveFetch<T>(path: string, init?: RequestInit): Promise<T> {
   const accessToken = await getDriveAccessToken();
-  const response = await fetch(`${DRIVE_API}${path}`, {
-    ...init,
-    headers: { Authorization: `Bearer ${accessToken}`, ...init?.headers },
+  return withTimeoutSignal(async (signal) => {
+    const response = await fetch(`${DRIVE_API}${path}`, {
+      ...init,
+      headers: { Authorization: `Bearer ${accessToken}`, ...init?.headers },
+      signal,
+    });
+    if (!response.ok) throw new Error(`Google Drive request failed (${response.status}).`);
+    return (await response.json()) as T;
   });
-  if (!response.ok) throw new Error(`Google Drive request failed (${response.status}).`);
-  return (await response.json()) as T;
 }
 
 export async function listDriveFolders(parentId = 'root') {
@@ -94,7 +98,11 @@ async function listChildren(parentId: string, foldersOnly = false) {
   return all;
 }
 
-export async function connectDriveFolder(folder: DriveFolder, accountId: string) {
+export async function connectDriveFolder(
+  folder: DriveFolder,
+  accountId: string,
+  onCoverProgress?: (progress: DriveCoverProgress) => void,
+) {
   const source: ContentSourceRecord = {
     id: randomUUID(),
     kind: 'drive',
@@ -105,16 +113,16 @@ export async function connectDriveFolder(folder: DriveFolder, accountId: string)
     lastScanAt: null,
   };
   await saveSource(source);
-  await scanDriveSource(source);
+  await scanDriveSource(source, onCoverProgress);
   return source;
 }
 
-export async function scanDriveSource(source: ContentSourceRecord) {
+export async function scanDriveSource(source: ContentSourceRecord, onCoverProgress?: (progress: DriveCoverProgress) => void) {
   if (!source.rootRef) throw new Error('No Google Drive folder is connected.');
   const items: ScanItem[] = [];
   await walkDrive(source.rootRef, '', items);
   await replaceSourceItems(source, items);
-  await loadDriveCovers(source);
+  await loadDriveCovers(source, onCoverProgress);
   return items;
 }
 

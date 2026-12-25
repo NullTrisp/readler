@@ -59,6 +59,26 @@ test('activates the connected Drive library even when the initial sync fails', a
   await act(async () => renderer.unmount());
 });
 
+test('exposes cover progress while the first Drive folder scan is running', async () => {
+  const source = { id: 'drive', kind: 'drive', name: 'Books', rootRef: 'folder', accountId: 'account', createdAt: '2026-01-01', lastScanAt: null };
+  let finishScan!: () => void;
+  (connectDriveFolder as jest.Mock).mockImplementation(async (_folder, _accountId, onProgress) => {
+    onProgress({ completed: 0, total: 4 });
+    await new Promise<void>((resolve) => { finishScan = resolve; });
+    return source;
+  });
+  let renderer!: ReactTestRenderer;
+  await act(async () => { renderer = create(<AppProvider><Consumer /></AppProvider>); });
+
+  let connecting!: Promise<void>;
+  await act(async () => { connecting = app.connectDrive({ id: 'folder', name: 'Books' }, 'account'); await Promise.resolve(); });
+
+  expect(app.coverLoadProgress).toEqual({ completed: 0, total: 4 });
+  await act(async () => { finishScan(); await connecting; });
+  expect(app.coverLoadProgress).toBeNull();
+  await act(async () => renderer.unmount());
+});
+
 test('activates local mode after a successful import and ignores a cancelled folder picker', async () => {
   (linkAndroidFolder as jest.Mock).mockResolvedValue(null);
   (importLocalFiles as jest.Mock).mockResolvedValue({ id: 'local', kind: 'web-import' });
@@ -197,7 +217,7 @@ test('replaces an existing Drive source before connecting another folder', async
   await act(async () => { renderer = create(<AppProvider><Consumer /></AppProvider>); });
   await act(async () => { await app.connectDrive({ id: 'new', name: 'Books' }, 'account'); });
   expect(removeSource).toHaveBeenCalledWith('old');
-  expect(connectDriveFolder).toHaveBeenCalledWith({ id: 'new', name: 'Books' }, 'account');
+  expect(connectDriveFolder).toHaveBeenCalledWith({ id: 'new', name: 'Books' }, 'account', expect.any(Function));
   expect(syncReadingState).toHaveBeenCalledWith(next);
   await act(async () => renderer.unmount());
 });

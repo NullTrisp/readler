@@ -101,6 +101,18 @@ it('reports connection failures and retains the selected folder for retry', asyn
   expect(renderer.root.findAllByType('button').some((entry) => entry.props.children === 'chooseFolder')).toBe(true);
 });
 
+it('shows cover progress during the first Drive folder scan', async () => {
+  (useApp as jest.Mock).mockReturnValue({
+    connectDrive, loading: true, coverLoadProgress: { completed: 2, total: 6 }, mode: 'drive', ready: true,
+  });
+  await mount();
+
+  const progress = renderer.root.findAllByType('view' as unknown as React.ElementType)
+    .find((entry) => entry.props.accessibilityRole === 'progressbar');
+  expect(progress?.props.accessibilityLabel).toBe('loadingCovers');
+  expect(progress?.props.accessibilityValue).toEqual({ min: 0, max: 6, now: 2 });
+});
+
 it('shows configuration guidance without starting authentication', async () => {
   (isGoogleConfigured as jest.Mock).mockReturnValue(false);
   await mount();
