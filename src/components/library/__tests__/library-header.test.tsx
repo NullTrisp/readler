@@ -48,9 +48,9 @@ it('shows only the current Drive folder action under Options and disables it whe
   await act(async () => { renderer = create(<LibraryHeader {...props} folderAction={{ disabled: true, loading: false, onPress: onDownload }} />); });
   const options = renderer.root.findAllByType(pressable).find((entry) => entry.props.accessibilityLabel === 'options')!;
   await act(async () => { options.props.onPress(); });
-  const download = renderer.root.findAllByType(pressable).find((entry) => entry.props.accessibilityLabel === 'downloadAllComics')!;
+  const download = renderer.root.findAllByType(pressable).find((entry) => entry.props.accessibilityLabel === 'downloadAllBooks')!;
   expect(download.props.disabled).toBe(true);
-  expect(JSON.stringify(renderer.toJSON())).toContain('downloadAllComics');
+  expect(JSON.stringify(renderer.toJSON())).toContain('downloadAllBooks');
   expect(onDownload).not.toHaveBeenCalled();
 });
 

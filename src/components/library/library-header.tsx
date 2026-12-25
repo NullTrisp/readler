@@ -108,13 +108,13 @@ export function LibraryHeader({
     {folderAction && optionsOpen ? <View style={[styles.optionsMenu, { backgroundColor: colors.surface, borderColor: colors.outlineVariant }]}>
       <Pressable
         accessibilityRole="button"
-        accessibilityLabel={t('downloadAllComics')}
+        accessibilityLabel={t('downloadAllBooks')}
         accessibilityState={{ busy: folderAction.loading, disabled: folderAction.disabled }}
         disabled={folderAction.disabled}
         onPress={() => { setOptionsOpen(false); folderAction.onPress(); }}
         style={({ pressed }) => [styles.option, pressed && !folderAction.disabled && { backgroundColor: colors.surfaceVariant }, folderAction.disabled && { opacity: 0.55 }]}>
         {folderAction.loading ? <ActivityIndicator color={colors.primary} /> : <Icon name={{ ios: 'arrow.down.to.line', android: 'download', web: 'download' }} color={colors.primary} size={19} />}
-        <AppText style={{ flex: 1, fontWeight: '600' }}>{t('downloadAllComics')}</AppText>
+        <AppText style={{ flex: 1, fontWeight: '600' }}>{t('downloadAllBooks')}</AppText>
       </Pressable>
     </View> : null}
 

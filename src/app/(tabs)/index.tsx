@@ -19,7 +19,7 @@ import { getDownload } from '@/data/repository';
 import { downloadIsReady, type ContentFormat, type LibraryItem, type ReadingStatus } from '@/domain/models';
 import { useNoticeTimeout } from '@/hooks/use-notice-timeout';
 import { startDownload } from '@/services/downloads';
-import { downloadAllComicsInFolder } from '@/services/download-folder';
+import { downloadAllBooksInFolder } from '@/services/download-folder';
 import { canLinkFolder, useApp } from '@/state/app-provider';
 import { handleLibraryBack } from '@/utils/library-navigation';
 import {
@@ -68,11 +68,10 @@ export default function LibraryScreen() {
   const pendingOpenId = useRef<string | null>(null);
   const activeLocation = location.sourceId && !sources.some((source) => source.id === location.sourceId) ? ROOT_LOCATION : location;
   const driveSource = mode === 'drive' ? sources.find((source) => source.kind === 'drive') : undefined;
-  const folderHasComics = Boolean(driveSource && libraryItemsInFolder(
+  const folderHasBooks = Boolean(driveSource && libraryItemsInFolder(
     items,
     activeLocation.sourceId ?? driveSource.id,
     activeLocation.path,
-    'cbz',
   ).length);
 
   useFocusEffect(useCallback(() => {
@@ -149,7 +148,7 @@ export default function LibraryScreen() {
     if (!driveSource || bulkDownloading) return;
     setBulkDownloading(true);
     try {
-      const result = await downloadAllComicsInFolder(
+      const result = await downloadAllBooksInFolder(
         items,
         activeLocation.sourceId ?? driveSource.id,
         activeLocation.path,
@@ -286,7 +285,7 @@ export default function LibraryScreen() {
     sources={sources}
     folderWidth={folderWidth}
     folderAction={driveSource ? {
-      disabled: bulkDownloading || !folderHasComics,
+      disabled: bulkDownloading || !folderHasBooks,
       loading: bulkDownloading,
       onPress: () => void downloadFolder(),
     } : undefined}

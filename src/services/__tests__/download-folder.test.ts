@@ -1,6 +1,6 @@
 import type { LibraryItem } from '@/domain/models';
 import { startDownload } from '../downloads';
-import { downloadAllComicsInFolder } from '../download-folder';
+import { downloadAllBooksInFolder } from '../download-folder';
 
 jest.mock('../downloads', () => ({ startDownload: jest.fn() }));
 
@@ -18,19 +18,22 @@ function item(overrides: Partial<LibraryItem> = {}): LibraryItem {
 
 beforeEach(() => jest.clearAllMocks());
 
-it('downloads CBZ files recursively within the chosen folder and skips ready items', async () => {
+it('downloads all supported formats recursively within the chosen folder and skips ready items', async () => {
   const direct = item();
   const nested = item({ id: 'two', name: 'Two.cbz', title: 'Two', relativePath: 'Series/Arc/Two.cbz' });
   const ready = item({ id: 'ready', relativePath: 'Series/Ready.cbz', downloadStatus: 'ready' });
   const epub = item({ id: 'epub', format: 'epub', relativePath: 'Series/Book.epub' });
+  const pdf = item({ id: 'pdf', format: 'pdf', relativePath: 'Series/Document.pdf' });
   const outside = item({ id: 'outside', relativePath: 'Other/Outside.cbz' });
   const otherSource = item({ id: 'other', sourceId: 'other-source', relativePath: 'Series/Other.cbz' });
   (startDownload as jest.Mock).mockResolvedValue(undefined);
 
-  await expect(downloadAllComicsInFolder([direct, nested, ready, epub, outside, otherSource], 'drive-source', 'Series'))
-    .resolves.toEqual({ downloaded: 2, failed: 0, skipped: 1 });
+  await expect(downloadAllBooksInFolder([direct, nested, ready, epub, pdf, outside, otherSource], 'drive-source', 'Series'))
+    .resolves.toEqual({ downloaded: 4, failed: 0, skipped: 1 });
   expect(startDownload).toHaveBeenNthCalledWith(1, direct, undefined);
   expect(startDownload).toHaveBeenNthCalledWith(2, nested, undefined);
+  expect(startDownload).toHaveBeenNthCalledWith(3, epub, undefined);
+  expect(startDownload).toHaveBeenNthCalledWith(4, pdf, undefined);
 });
 
 it('continues after an individual download fails and reports the failure', async () => {
@@ -38,15 +41,16 @@ it('continues after an individual download fails and reports the failure', async
   const second = item({ id: 'two', relativePath: 'Series/Two.cbz' });
   (startDownload as jest.Mock).mockRejectedValueOnce(new Error('offline')).mockResolvedValueOnce(undefined);
 
-  await expect(downloadAllComicsInFolder([first, second], 'drive-source', 'Series'))
+  await expect(downloadAllBooksInFolder([first, second], 'drive-source', 'Series'))
     .resolves.toEqual({ downloaded: 1, failed: 1, skipped: 0 });
   expect(startDownload).toHaveBeenCalledTimes(2);
 });
 
 it('downloads all comics when the selected location is the Drive source root', async () => {
   (startDownload as jest.Mock).mockResolvedValue(undefined);
-  await expect(downloadAllComicsInFolder([
+  await expect(downloadAllBooksInFolder([
     item({ relativePath: 'One.cbz' }),
-    item({ id: 'two', relativePath: 'Comics/Two.cbz' }),
-  ], 'drive-source', '')).resolves.toEqual({ downloaded: 2, failed: 0, skipped: 0 });
+    item({ id: 'two', format: 'epub', relativePath: 'Comics/Two.epub' }),
+    item({ id: 'three', format: 'pdf', relativePath: 'Document.pdf' }),
+  ], 'drive-source', '')).resolves.toEqual({ downloaded: 3, failed: 0, skipped: 0 });
 });

@@ -8,22 +8,22 @@ export interface FolderDownloadResult {
   skipped: number;
 }
 
-export async function downloadAllComicsInFolder(
+export async function downloadAllBooksInFolder(
   items: readonly LibraryItem[],
   sourceId: string,
   path: string,
   onProgress?: () => void,
 ): Promise<FolderDownloadResult> {
-  const comics = libraryItemsInFolder(items, sourceId, path, 'cbz');
+  const books = libraryItemsInFolder(items, sourceId, path);
   const result: FolderDownloadResult = { downloaded: 0, failed: 0, skipped: 0 };
 
-  for (const comic of comics) {
-    if (comic.downloadStatus === 'ready' || comic.localUri) {
+  for (const book of books) {
+    if (book.downloadStatus === 'ready' || book.localUri) {
       result.skipped += 1;
       continue;
     }
     try {
-      await startDownload(comic, onProgress);
+      await startDownload(book, onProgress);
       result.downloaded += 1;
     } catch {
       result.failed += 1;
