@@ -2,7 +2,7 @@ import type { ContentSourceRecord, LibraryItem } from '@/domain/models';
 import { getDriveAccessToken } from '../drive-auth';
 import { listLibrary, replaceSourceItems, updateItemMetadata } from '@/data/repository';
 import { cacheDriveCover } from '../drive-cover';
-import { scanDriveSource } from '../drive';
+import { deleteAppDataFile, scanDriveSource, uploadDriveState } from '../drive';
 
 jest.mock('expo-crypto', () => ({ randomUUID: () => 'new-source' }));
 jest.mock('../drive-auth', () => ({
@@ -80,4 +80,37 @@ it('rejects a missing Drive root and tolerates optional cover failures', async (
 
   await expect(scanDriveSource(source)).resolves.toHaveLength(1);
   expect(updateItemMetadata).not.toHaveBeenCalled();
+});
+
+it('recreates a sync snapshot when its cached Drive file ID is stale', async () => {
+  const fetchMock = jest.fn()
+    .mockResolvedValueOnce({ ok: false, status: 404 })
+    .mockResolvedValueOnce({ ok: true, status: 200, json: async () => ({ id: 'fresh-id' }) });
+  globalThis.fetch = fetchMock as unknown as typeof globalThis.fetch;
+
+  await expect(uploadDriveState('state-installation.json', {
+    schemaVersion: 1,
+    accountId: 'account',
+    installationId: 'installation',
+    generatedAt: '2026-08-04T19:24:50.438Z',
+    progress: [],
+    bookmarks: [],
+  }, 'stale-id')).resolves.toEqual({ id: 'fresh-id' });
+
+  expect(fetchMock).toHaveBeenNthCalledWith(1, expect.stringContaining('/stale-id?uploadType=multipart'), expect.objectContaining({ method: 'PATCH' }));
+  expect(fetchMock).toHaveBeenNthCalledWith(2, expect.not.stringContaining('/stale-id'), expect.objectContaining({
+    method: 'POST',
+    body: expect.stringContaining('"parents":["appDataFolder"]'),
+  }));
+});
+
+it('deletes a synchronized snapshot with shared-drive support enabled', async () => {
+  const fetchMock = jest.fn().mockResolvedValue({ ok: true, status: 204 });
+  globalThis.fetch = fetchMock as unknown as typeof globalThis.fetch;
+
+  await deleteAppDataFile('snapshot-id');
+  expect(fetchMock).toHaveBeenCalledWith(
+    'https://www.googleapis.com/drive/v3/files/snapshot-id?supportsAllDrives=true',
+    expect.objectContaining({ method: 'DELETE' }),
+  );
 });
