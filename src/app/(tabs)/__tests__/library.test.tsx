@@ -2,8 +2,10 @@ import React from 'react';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 import LibraryScreen from '../index';
 import { useApp } from '@/state/app-provider';
+import { confirmAction } from '@/components/readler-ui';
 import { getDownload } from '@/data/repository';
 import { startDownload } from '@/services/downloads';
+import { downloadAllBooksInFolder, removeAllDownloadsInFolder } from '@/services/download-folder';
 import { router, useFocusEffect } from 'expo-router';
 
 let mockPlatformOS = 'ios';
@@ -20,9 +22,10 @@ jest.mock('react-native', () => ({
 jest.mock('@/components/library/library-cards', () => ({ BookCard: 'book-card' }));
 jest.mock('@/components/library/filter-and-sort-modal', () => ({ FilterAndSortModal: 'filters' }));
 jest.mock('@/components/library/library-header', () => ({ LibraryHeader: 'library-header', LibraryEmpty: 'library-empty' }));
-jest.mock('@/components/readler-ui', () => ({ Screen: 'screen', Button: 'button', useReadlerTheme: () => ({ primary: 'green' }) }));
+jest.mock('@/components/readler-ui', () => ({ Screen: 'screen', Button: 'button', confirmAction: jest.fn(), useReadlerTheme: () => ({ primary: 'green' }) }));
 jest.mock('@/state/app-provider', () => ({ useApp: jest.fn(), canLinkFolder: true }));
 jest.mock('@/services/downloads', () => ({ startDownload: jest.fn() }));
+jest.mock('@/services/download-folder', () => ({ downloadAllBooksInFolder: jest.fn(), removeAllDownloadsInFolder: jest.fn() }));
 jest.mock('@/data/repository', () => ({ getDownload: jest.fn() }));
 
 const refresh = jest.fn();
@@ -82,6 +85,80 @@ it('downloads a Drive book before opening it', async () => {
   expect(startDownload).toHaveBeenCalledWith(driveBook, expect.any(Function));
   expect(getDownload).toHaveBeenCalledWith('drive-book');
   expect(router.push).toHaveBeenCalledWith({ pathname: '/reader', params: { id: 'drive-book' } });
+});
+
+it('offers a folder-wide comic download in Drive mode and reports its result', async () => {
+  const driveBook = { ...book, sourceId: 'drive', sourceKind: 'drive', relativePath: 'Shelf/one.cbz', localUri: null };
+  const driveSource = { id: 'drive', name: 'Drive', kind: 'drive' };
+  (useApp as jest.Mock).mockReturnValue({ items: [driveBook], sources: [driveSource], loading: false, error: null, refresh, sync,
+    importFiles: jest.fn(), linkFolder: jest.fn(), mode: 'drive', changeLibraryMode: jest.fn(), clearError: jest.fn() });
+  (downloadAllBooksInFolder as jest.Mock).mockResolvedValue({ downloaded: 1, failed: 0, skipped: 0 });
+  await mount();
+  const list = renderer.root.findByType('flat-list' as unknown as React.ElementType);
+  const action = list.props.ListHeaderComponent.props.folderAction;
+  expect(action.disabled).toBe(false);
+  await act(async () => { await action.onPress(); });
+  expect(downloadAllBooksInFolder).toHaveBeenCalledWith([driveBook], 'drive', '', expect.any(Function));
+  expect(list.props.ListHeaderComponent.props.downloadNotice).toEqual({
+    message: 'folderDownloadComplete', loading: false, error: false,
+  });
+});
+
+it('shows the library notification while a folder download is running', async () => {
+  let finishDownload!: (result: { downloaded: number; failed: number; skipped: number }) => void;
+  (useApp as jest.Mock).mockReturnValue({ items: [book], sources: [{ id: 'drive', name: 'Drive', kind: 'drive' }], loading: false, error: null, refresh, sync,
+    importFiles: jest.fn(), linkFolder: jest.fn(), mode: 'drive', changeLibraryMode: jest.fn(), clearError: jest.fn() });
+  (downloadAllBooksInFolder as jest.Mock).mockImplementationOnce(() => new Promise((resolve) => { finishDownload = resolve; }));
+  await mount();
+  let header = renderer.root.findByType('flat-list' as unknown as React.ElementType).props.ListHeaderComponent;
+
+  await act(async () => { header.props.folderAction.onPress(); });
+  header = renderer.root.findByType('flat-list' as unknown as React.ElementType).props.ListHeaderComponent;
+  expect(header.props.downloadNotice).toEqual({ message: 'downloadFolderWorking', loading: true });
+
+  await act(async () => {
+    finishDownload({ downloaded: 1, failed: 0, skipped: 0 });
+    await new Promise((resolve) => setTimeout(resolve, 0));
+  });
+  header = renderer.root.findByType('flat-list' as unknown as React.ElementType).props.ListHeaderComponent;
+  expect(header.props.downloadNotice).toEqual({ message: 'folderDownloadComplete', loading: false, error: false });
+});
+
+it('allows the folder download option when the current Drive folder has a PDF', async () => {
+  const drivePdf = { ...book, id: 'drive-pdf', sourceId: 'drive', sourceKind: 'drive', format: 'pdf', relativePath: 'Shelf/one.pdf', localUri: null };
+  (useApp as jest.Mock).mockReturnValue({ items: [drivePdf], sources: [{ id: 'drive', name: 'Drive', kind: 'drive' }], loading: false, error: null, refresh, sync,
+    importFiles: jest.fn(), linkFolder: jest.fn(), mode: 'drive', changeLibraryMode: jest.fn(), clearError: jest.fn() });
+  await mount();
+  const list = renderer.root.findByType('flat-list' as unknown as React.ElementType);
+  expect(list.props.ListHeaderComponent.props.folderAction.disabled).toBe(false);
+});
+
+it('disables the folder download option when the current Drive folder has no supported books', async () => {
+  (useApp as jest.Mock).mockReturnValue({ items: [], sources: [{ id: 'drive', name: 'Drive', kind: 'drive' }], loading: false, error: null, refresh, sync,
+    importFiles: jest.fn(), linkFolder: jest.fn(), mode: 'drive', changeLibraryMode: jest.fn(), clearError: jest.fn() });
+  await mount();
+  const list = renderer.root.findByType('flat-list' as unknown as React.ElementType);
+  expect(list.props.ListHeaderComponent.props.folderAction.disabled).toBe(true);
+});
+
+it('confirms and removes offline copies from the current Drive folder', async () => {
+  const readyBook = { ...book, sourceId: 'drive', sourceKind: 'drive', downloadStatus: 'ready', localUri: 'file://download' };
+  (useApp as jest.Mock).mockReturnValue({ items: [readyBook], sources: [{ id: 'drive', name: 'Drive', kind: 'drive' }], loading: false, error: null, refresh, sync,
+    importFiles: jest.fn(), linkFolder: jest.fn(), mode: 'drive', changeLibraryMode: jest.fn(), clearError: jest.fn() });
+  (confirmAction as jest.Mock).mockImplementation((_title, _body, _cancel, _remove, action) => action());
+  (removeAllDownloadsInFolder as jest.Mock).mockResolvedValue({ removed: 1, failed: 0 });
+  await mount();
+  const header = renderer.root.findByType('flat-list' as unknown as React.ElementType).props.ListHeaderComponent;
+
+  expect(header.props.removeFolderAction.disabled).toBe(false);
+  await act(async () => { header.props.removeFolderAction.onPress(); });
+
+  expect(confirmAction).toHaveBeenCalledWith(
+    'removeFolderDownloadsTitle', 'removeFolderDownloadsHint', 'cancel', 'removeDownload', expect.any(Function), true,
+  );
+  expect(removeAllDownloadsInFolder).toHaveBeenCalledWith([readyBook], 'drive', '', expect.any(Function));
+  const updatedHeader = renderer.root.findByType('flat-list' as unknown as React.ElementType).props.ListHeaderComponent;
+  expect(updatedHeader.props.downloadNotice).toEqual({ message: 'folderDownloadsRemoved', loading: false, error: false });
 });
 
 it('shows a failure without opening a Drive book when its download fails', async () => {

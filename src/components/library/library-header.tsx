@@ -1,5 +1,5 @@
 import { SymbolView, type SymbolViewProps } from 'expo-symbols';
-import type { ReactNode } from 'react';
+import { useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { ActivityIndicator, Pressable, ScrollView, StyleSheet, TextInput, View } from 'react-native';
 
@@ -40,6 +40,8 @@ export function LibraryHeader({
   visibleFolders,
   sources,
   folderWidth,
+  folderAction,
+  removeFolderAction,
   onQueryChange,
   onFormatChange,
   onOpenFilters,
@@ -61,6 +63,8 @@ export function LibraryHeader({
   visibleFolders: LibraryFolderNode[];
   sources: ContentSourceRecord[];
   folderWidth: number;
+  folderAction?: { disabled: boolean; loading: boolean; onPress(): void };
+  removeFolderAction?: { disabled: boolean; loading: boolean; onPress(): void };
   onQueryChange(value: string): void;
   onFormatChange(value: ContentFormat | 'all'): void;
   onOpenFilters(): void;
@@ -71,6 +75,7 @@ export function LibraryHeader({
 }) {
   const { t } = useTranslation();
   const colors = useReadlerTheme();
+  const [optionsOpen, setOptionsOpen] = useState(false);
 
   return <View style={styles.header}>
     <SearchField value={query} onChange={onQueryChange} />
@@ -93,7 +98,37 @@ export function LibraryHeader({
         label={advancedFilterCount ? t('activeFilters', { count: advancedFilterCount }) : t('filters')}
         onPress={onOpenFilters}
       />
+      {folderAction || removeFolderAction ? <Chip
+        active={optionsOpen}
+        accessibilityHint={t('libraryOptionsHint')}
+        icon={{ ios: 'ellipsis', android: 'more_horiz', web: 'more_horiz' }}
+        label={t('options')}
+        onPress={() => setOptionsOpen((open) => !open)}
+      /> : null}
     </ScrollView>
+
+    {(folderAction || removeFolderAction) && optionsOpen ? <View style={[styles.optionsMenu, { backgroundColor: colors.surface, borderColor: colors.outlineVariant }]}>
+      {folderAction ? <Pressable
+        accessibilityRole="button"
+        accessibilityLabel={t('downloadAllBooks')}
+        accessibilityState={{ busy: folderAction.loading, disabled: folderAction.disabled }}
+        disabled={folderAction.disabled}
+        onPress={() => { setOptionsOpen(false); folderAction.onPress(); }}
+        style={({ pressed }) => [styles.option, pressed && !folderAction.disabled && { backgroundColor: colors.surfaceVariant }, folderAction.disabled && { opacity: 0.55 }]}>
+        {folderAction.loading ? <ActivityIndicator color={colors.primary} /> : <Icon name={{ ios: 'arrow.down.to.line', android: 'download', web: 'download' }} color={colors.primary} size={19} />}
+        <AppText style={{ flex: 1, fontWeight: '600' }}>{t('downloadAllBooks')}</AppText>
+      </Pressable> : null}
+      {removeFolderAction ? <Pressable
+        accessibilityRole="button"
+        accessibilityLabel={t('removeFolderDownloads')}
+        accessibilityState={{ busy: removeFolderAction.loading, disabled: removeFolderAction.disabled }}
+        disabled={removeFolderAction.disabled}
+        onPress={() => { setOptionsOpen(false); removeFolderAction.onPress(); }}
+        style={({ pressed }) => [styles.option, pressed && !removeFolderAction.disabled && { backgroundColor: colors.surfaceVariant }, removeFolderAction.disabled && { opacity: 0.55 }]}>
+        {removeFolderAction.loading ? <ActivityIndicator color={colors.danger} /> : <Icon name={{ ios: 'trash', android: 'delete', web: 'delete' }} color={colors.danger} size={19} />}
+        <AppText style={{ color: colors.danger, flex: 1, fontWeight: '600' }}>{t('removeFolderDownloads')}</AppText>
+      </Pressable> : null}
+    </View> : null}
 
     {error ? <View
       accessibilityRole="alert"
@@ -329,6 +364,8 @@ const styles = StyleSheet.create({
   crumbButton: { minHeight: 44, maxWidth: 150, paddingHorizontal: 5, justifyContent: 'center' },
   currentCrumb: { maxWidth: 300, paddingHorizontal: 5, fontWeight: '700' },
   resultCount: { marginTop: 4 },
+  optionsMenu: { alignSelf: 'flex-start', minWidth: 250, borderWidth: 1, borderRadius: 14, padding: 4, marginBottom: 8 },
+  option: { minHeight: 44, borderRadius: 10, paddingHorizontal: 12, flexDirection: 'row', alignItems: 'center', gap: 10 },
   section: { marginTop: 22 },
   sectionTitle: { fontSize: 18, lineHeight: 24, fontWeight: '700' },
   folderGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: GRID_GAP, marginTop: 10 },
