@@ -100,15 +100,23 @@ test('loads Drive covers for the active source without running a full sync', asy
   const drive = { id: 'drive', kind: 'drive', rootRef: 'root', lastScanAt: '2026-01-01' };
   (getSetting as jest.Mock).mockResolvedValue('drive');
   (listSources as jest.Mock).mockResolvedValue([drive]);
-  (loadDriveCovers as jest.Mock).mockResolvedValue(undefined);
+  let finishLoad!: () => void;
+  (loadDriveCovers as jest.Mock).mockImplementation(async (_source, onProgress) => {
+    onProgress({ completed: 1, total: 3 });
+    await new Promise<void>((resolve) => { finishLoad = resolve; });
+  });
   let renderer!: ReactTestRenderer;
   await act(async () => { renderer = create(<AppProvider><Consumer /></AppProvider>); });
 
-  await act(async () => { await app.loadDriveCovers(); });
+  let loading!: Promise<void>;
+  await act(async () => { loading = app.loadDriveCovers(); await Promise.resolve(); });
 
-  expect(loadDriveCovers).toHaveBeenCalledWith(drive);
+  expect(loadDriveCovers).toHaveBeenCalledWith(drive, expect.any(Function));
+  expect(app.coverLoadProgress).toEqual({ completed: 1, total: 3 });
   expect(scanDriveSource).not.toHaveBeenCalled();
   expect(syncReadingState).not.toHaveBeenCalled();
+  await act(async () => { finishLoad(); await loading; });
+  expect(app.coverLoadProgress).toBeNull();
   await act(async () => renderer.unmount());
 });
 

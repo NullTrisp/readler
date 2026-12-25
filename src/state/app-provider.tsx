@@ -21,7 +21,7 @@ import {
 } from '@/domain/models';
 import { useNoticeTimeout } from '@/hooks/use-notice-timeout';
 import i18n from '@/i18n';
-import { connectDriveFolder, loadDriveCovers as loadCoversFromDrive, scanDriveSource, signOutDrive, type DriveFolder } from '@/services/drive';
+import { connectDriveFolder, loadDriveCovers as loadCoversFromDrive, scanDriveSource, signOutDrive, type DriveCoverProgress, type DriveFolder } from '@/services/drive';
 import { pauseDownload } from '@/services/downloads';
 import { disconnectLocalSource, importLocalFiles, linkAndroidFolder, materializeLocalItem, scanLocalSource } from '@/services/local-source';
 import { extractBookMetadata } from '@/services/book-metadata';
@@ -40,6 +40,7 @@ interface AppContextValue {
   loading: boolean;
   error: string | null;
   mode: LibraryMode | null;
+  coverLoadProgress: DriveCoverProgress | null;
   items: LibraryItem[];
   sources: ContentSourceRecord[];
   refresh(filter?: LibraryFilter): Promise<void>;
@@ -65,6 +66,7 @@ export function AppProvider({ children }: PropsWithChildren) {
   const [mode, setMode] = useState<LibraryMode | null>(null);
   const [items, setItems] = useState<LibraryItem[]>([]);
   const [sources, setSources] = useState<ContentSourceRecord[]>([]);
+  const [coverLoadProgress, setCoverLoadProgress] = useState<DriveCoverProgress | null>(null);
   const modeRef = useRef<LibraryMode | null>(null);
   const modeGeneration = useRef(0);
   const enrichingMetadata = useRef(false);
@@ -124,8 +126,12 @@ export function AppProvider({ children }: PropsWithChildren) {
     if (modeRef.current !== 'drive') return;
     const drive = sources.find((source) => source.kind === 'drive');
     if (!drive) return;
-    await loadCoversFromDrive(drive);
-    await refresh();
+    try {
+      await loadCoversFromDrive(drive, (progress) => setCoverLoadProgress(progress.total > 0 ? progress : null));
+      await refresh();
+    } finally {
+      setCoverLoadProgress(null);
+    }
   }), [refresh, run, sources]);
 
   useEffect(() => {
@@ -279,9 +285,9 @@ export function AppProvider({ children }: PropsWithChildren) {
   );
 
   const value = useMemo<AppContextValue>(() => ({
-    ready, loading, error, mode, items, sources, refresh, loadDriveCovers, refreshSources, importFiles,
+    ready, loading, error, mode, coverLoadProgress, items, sources, refresh, loadDriveCovers, refreshSources, importFiles,
     linkFolder, changeLibraryMode, connectDrive, disconnectSource, sync, clearError: () => setError(null),
-  }), [ready, loading, error, mode, items, sources, refresh, loadDriveCovers, refreshSources, importFiles, linkFolder, changeLibraryMode, connectDrive, disconnectSource, sync]);
+  }), [ready, loading, error, mode, coverLoadProgress, items, sources, refresh, loadDriveCovers, refreshSources, importFiles, linkFolder, changeLibraryMode, connectDrive, disconnectSource, sync]);
 
   return <AppContext.Provider value={value}>{children}</AppContext.Provider>;
 }

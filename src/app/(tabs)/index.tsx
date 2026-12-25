@@ -43,6 +43,7 @@ export default function LibraryScreen() {
     sources,
     loading,
     error,
+    coverLoadProgress,
     refresh,
     loadDriveCovers,
     sync,
@@ -310,6 +311,7 @@ export default function LibraryScreen() {
     advancedFilterCount={advancedFilterCount}
     error={error}
     mode={mode}
+    coverLoadProgress={coverLoadProgress}
     downloadNotice={downloadNotice}
     location={activeLocation}
     breadcrumbParts={breadcrumbParts}

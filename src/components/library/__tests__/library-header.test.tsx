@@ -17,6 +17,7 @@ const folderCard = 'folder-card' as unknown as React.ElementType;
 let renderer: ReactTestRenderer;
 const handlers = { onQueryChange: jest.fn(), onFormatChange: jest.fn(), onOpenFilters: jest.fn(), onRetry: jest.fn(), onClearError: jest.fn(), onDismissDownloadNotice: jest.fn(), onNavigate: jest.fn() };
 const props = { query: 'book', format: 'cbz' as const, advancedFilterCount: 2, error: 'Offline', mode: 'drive' as const,
+  coverLoadProgress: null,
   downloadNotice: { message: 'Downloading', loading: true }, location: { sourceId: null, path: '' }, breadcrumbParts: [],
   searching: true, visibleBookCount: 1, visibleFolders: [{ key: 'folder', name: 'Comics', sourceId: 'drive', path: 'Comics', itemCount: 2 }],
   sources: [{ id: 'drive', name: 'Drive', kind: 'drive' as const, rootRef: null, accountId: null, createdAt: '', lastScanAt: null }], folderWidth: 200, ...handlers };
@@ -41,6 +42,15 @@ it('provides search, format cycling, error recovery, and folder navigation', asy
   expect(renderer.root.findByType(folderCard).props.sourceName).toBe('Drive');
   const alerts = renderer.root.findAllByType('view').filter((view) => view.props.accessibilityRole === 'alert');
   expect(alerts).toHaveLength(2);
+});
+
+it('shows accessible cover loading progress', async () => {
+  await act(async () => { renderer = create(<LibraryHeader {...props} error={null} downloadNotice={null}
+    coverLoadProgress={{ completed: 2, total: 5 }} />); });
+
+  const progress = renderer.root.findAllByType('view').find((view) => view.props.accessibilityRole === 'progressbar');
+  expect(progress?.props.accessibilityValue).toEqual({ min: 0, max: 5, now: 2 });
+  expect(progress?.props.accessibilityLabel).toBe('loadingCovers');
 });
 
 it('shows only the current Drive folder action under Options and disables it when unavailable', async () => {

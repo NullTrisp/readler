@@ -25,6 +25,11 @@ export interface DriveFolder {
   name: string;
 }
 
+export interface DriveCoverProgress {
+  completed: number;
+  total: number;
+}
+
 interface DriveFile {
   id: string;
   name: string;
@@ -114,15 +119,17 @@ export async function scanDriveSource(source: ContentSourceRecord) {
 }
 
 /** Load available Drive covers for indexed items without rescanning folders or downloading books. */
-export async function loadDriveCovers(source: ContentSourceRecord) {
+export async function loadDriveCovers(source: ContentSourceRecord, onProgress?: (progress: DriveCoverProgress) => void) {
   if (source.kind !== 'drive') return;
   const library = await listLibrary();
-  const sourceItems = library.filter((item) => item.sourceId === source.id && item.sourceKind === 'drive');
+  const sourceItems = library.filter((item) => item.sourceId === source.id && item.sourceKind === 'drive'
+    && item.coverExtractionVersion <= 0 && !item.coverUri?.startsWith('file://'));
+  const progress: DriveCoverProgress = { completed: 0, total: sourceItems.length };
+  onProgress?.({ ...progress });
   let next = 0;
   await Promise.all(Array.from({ length: Math.min(3, sourceItems.length) }, async () => {
     while (next < sourceItems.length) {
       const item = sourceItems[next++];
-      if (item.coverExtractionVersion > 0 || item.coverUri?.startsWith('file://')) continue;
       try {
         const coverUri = await cacheDriveCover(item);
         if (coverUri) await updateItemMetadata(item.id, { coverUri }, {
@@ -131,6 +138,8 @@ export async function loadDriveCovers(source: ContentSourceRecord) {
       } catch {
         // Cover extraction is optional; the Drive thumbnail or placeholder remains usable.
       }
+      progress.completed += 1;
+      onProgress?.({ ...progress });
     }
   }));
 }

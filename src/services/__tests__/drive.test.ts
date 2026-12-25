@@ -86,11 +86,14 @@ it('loads pending covers from indexed Drive rows without listing Drive folders',
   const pending = makeItem({ id: 'pending', providerKey: 'pending', coverUri: null });
   (listLibrary as jest.Mock).mockResolvedValue([pending]);
   (cacheDriveCover as jest.Mock).mockResolvedValue('file:///covers/pending.jpg');
+  const progress = jest.fn();
 
-  await loadDriveCovers(source);
+  await loadDriveCovers(source, progress);
 
   expect(globalThis.fetch).toBe(originalFetch);
   expect(cacheDriveCover).toHaveBeenCalledWith(pending);
+  expect(progress).toHaveBeenNthCalledWith(1, { completed: 0, total: 1 });
+  expect(progress).toHaveBeenNthCalledWith(2, { completed: 1, total: 1 });
   expect(updateItemMetadata).toHaveBeenCalledWith('pending', { coverUri: 'file:///covers/pending.jpg' }, {
     providerKey: 'pending', size: 100, modifiedAt: '2026-01-01T00:00:00.000Z',
   });
