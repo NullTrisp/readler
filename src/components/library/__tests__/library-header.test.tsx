@@ -54,6 +54,17 @@ it('shows only the current Drive folder action under Options and disables it whe
   expect(onDownload).not.toHaveBeenCalled();
 });
 
+it('shows the offline copy removal action under Options and runs it when enabled', async () => {
+  const onRemove = jest.fn();
+  await act(async () => { renderer = create(<LibraryHeader {...props} removeFolderAction={{ disabled: false, loading: false, onPress: onRemove }} />); });
+  const options = renderer.root.findAllByType(pressable).find((entry) => entry.props.accessibilityLabel === 'options')!;
+  await act(async () => { options.props.onPress(); });
+  const remove = renderer.root.findAllByType(pressable).find((entry) => entry.props.accessibilityLabel === 'removeFolderDownloads')!;
+  expect(remove.props.disabled).toBe(false);
+  await act(async () => { remove.props.onPress(); });
+  expect(onRemove).toHaveBeenCalledTimes(1);
+});
+
 it('navigates breadcrumbs and shows a meaningful empty state', async () => {
   const actions = React.createElement('action');
   await act(async () => { renderer = create(<LibraryHeader {...props} query="" error={null} downloadNotice={null} searching={false}

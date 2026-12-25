@@ -1,11 +1,16 @@
 import type { LibraryItem } from '@/domain/models';
 import { libraryItemsInFolder } from '@/utils/library-filter';
-import { startDownload } from './downloads';
+import { removeDownload, startDownload } from './downloads';
 
 export interface FolderDownloadResult {
   downloaded: number;
   failed: number;
   skipped: number;
+}
+
+export interface FolderRemovalResult {
+  removed: number;
+  failed: number;
 }
 
 export async function downloadAllBooksInFolder(
@@ -28,6 +33,29 @@ export async function downloadAllBooksInFolder(
     } catch {
       result.failed += 1;
     }
+  }
+
+  return result;
+}
+
+export async function removeAllDownloadsInFolder(
+  items: readonly LibraryItem[],
+  sourceId: string,
+  path: string,
+  onProgress?: () => void,
+): Promise<FolderRemovalResult> {
+  const downloadedBooks = libraryItemsInFolder(items, sourceId, path)
+    .filter((book) => book.downloadStatus === 'ready' || Boolean(book.localUri));
+  const result: FolderRemovalResult = { removed: 0, failed: 0 };
+
+  for (const book of downloadedBooks) {
+    try {
+      await removeDownload(book);
+      result.removed += 1;
+    } catch {
+      result.failed += 1;
+    }
+    onProgress?.();
   }
 
   return result;

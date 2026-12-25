@@ -1,8 +1,8 @@
 import type { LibraryItem } from '@/domain/models';
-import { startDownload } from '../downloads';
-import { downloadAllBooksInFolder } from '../download-folder';
+import { removeDownload, startDownload } from '../downloads';
+import { downloadAllBooksInFolder, removeAllDownloadsInFolder } from '../download-folder';
 
-jest.mock('../downloads', () => ({ startDownload: jest.fn() }));
+jest.mock('../downloads', () => ({ removeDownload: jest.fn(), startDownload: jest.fn() }));
 
 function item(overrides: Partial<LibraryItem> = {}): LibraryItem {
   return {
@@ -46,11 +46,26 @@ it('continues after an individual download fails and reports the failure', async
   expect(startDownload).toHaveBeenCalledTimes(2);
 });
 
-it('downloads all comics when the selected location is the Drive source root', async () => {
+it('downloads all supported books when the selected location is the Drive source root', async () => {
   (startDownload as jest.Mock).mockResolvedValue(undefined);
   await expect(downloadAllBooksInFolder([
     item({ relativePath: 'One.cbz' }),
     item({ id: 'two', format: 'epub', relativePath: 'Comics/Two.epub' }),
     item({ id: 'three', format: 'pdf', relativePath: 'Document.pdf' }),
   ], 'drive-source', '')).resolves.toEqual({ downloaded: 3, failed: 0, skipped: 0 });
+});
+
+it('removes downloaded copies in the selected folder and keeps going after failures', async () => {
+  const ready = item({ id: 'ready', downloadStatus: 'ready', localUri: 'file://ready.cbz' });
+  const nested = item({ id: 'nested', format: 'pdf', relativePath: 'Series/Arc/Book.pdf', localUri: 'file://nested.pdf' });
+  const notDownloaded = item({ id: 'not-downloaded', format: 'epub', relativePath: 'Series/Book.epub' });
+  const outside = item({ id: 'outside', relativePath: 'Other/Book.cbz', downloadStatus: 'ready', localUri: 'file://outside.cbz' });
+  (removeDownload as jest.Mock).mockResolvedValueOnce(undefined).mockRejectedValueOnce(new Error('file unavailable'));
+  const onProgress = jest.fn();
+
+  await expect(removeAllDownloadsInFolder([ready, nested, notDownloaded, outside], 'drive-source', 'Series', onProgress))
+    .resolves.toEqual({ removed: 1, failed: 1 });
+  expect(removeDownload).toHaveBeenNthCalledWith(1, ready);
+  expect(removeDownload).toHaveBeenNthCalledWith(2, nested);
+  expect(onProgress).toHaveBeenCalledTimes(2);
 });

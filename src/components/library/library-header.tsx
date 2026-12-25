@@ -41,6 +41,7 @@ export function LibraryHeader({
   sources,
   folderWidth,
   folderAction,
+  removeFolderAction,
   onQueryChange,
   onFormatChange,
   onOpenFilters,
@@ -63,6 +64,7 @@ export function LibraryHeader({
   sources: ContentSourceRecord[];
   folderWidth: number;
   folderAction?: { disabled: boolean; loading: boolean; onPress(): void };
+  removeFolderAction?: { disabled: boolean; loading: boolean; onPress(): void };
   onQueryChange(value: string): void;
   onFormatChange(value: ContentFormat | 'all'): void;
   onOpenFilters(): void;
@@ -96,7 +98,7 @@ export function LibraryHeader({
         label={advancedFilterCount ? t('activeFilters', { count: advancedFilterCount }) : t('filters')}
         onPress={onOpenFilters}
       />
-      {folderAction ? <Chip
+      {folderAction || removeFolderAction ? <Chip
         active={optionsOpen}
         accessibilityHint={t('libraryOptionsHint')}
         icon={{ ios: 'ellipsis', android: 'more_horiz', web: 'more_horiz' }}
@@ -105,8 +107,8 @@ export function LibraryHeader({
       /> : null}
     </ScrollView>
 
-    {folderAction && optionsOpen ? <View style={[styles.optionsMenu, { backgroundColor: colors.surface, borderColor: colors.outlineVariant }]}>
-      <Pressable
+    {(folderAction || removeFolderAction) && optionsOpen ? <View style={[styles.optionsMenu, { backgroundColor: colors.surface, borderColor: colors.outlineVariant }]}>
+      {folderAction ? <Pressable
         accessibilityRole="button"
         accessibilityLabel={t('downloadAllBooks')}
         accessibilityState={{ busy: folderAction.loading, disabled: folderAction.disabled }}
@@ -115,7 +117,17 @@ export function LibraryHeader({
         style={({ pressed }) => [styles.option, pressed && !folderAction.disabled && { backgroundColor: colors.surfaceVariant }, folderAction.disabled && { opacity: 0.55 }]}>
         {folderAction.loading ? <ActivityIndicator color={colors.primary} /> : <Icon name={{ ios: 'arrow.down.to.line', android: 'download', web: 'download' }} color={colors.primary} size={19} />}
         <AppText style={{ flex: 1, fontWeight: '600' }}>{t('downloadAllBooks')}</AppText>
-      </Pressable>
+      </Pressable> : null}
+      {removeFolderAction ? <Pressable
+        accessibilityRole="button"
+        accessibilityLabel={t('removeFolderDownloads')}
+        accessibilityState={{ busy: removeFolderAction.loading, disabled: removeFolderAction.disabled }}
+        disabled={removeFolderAction.disabled}
+        onPress={() => { setOptionsOpen(false); removeFolderAction.onPress(); }}
+        style={({ pressed }) => [styles.option, pressed && !removeFolderAction.disabled && { backgroundColor: colors.surfaceVariant }, removeFolderAction.disabled && { opacity: 0.55 }]}>
+        {removeFolderAction.loading ? <ActivityIndicator color={colors.danger} /> : <Icon name={{ ios: 'trash', android: 'delete', web: 'delete' }} color={colors.danger} size={19} />}
+        <AppText style={{ color: colors.danger, flex: 1, fontWeight: '600' }}>{t('removeFolderDownloads')}</AppText>
+      </Pressable> : null}
     </View> : null}
 
     {error ? <View
