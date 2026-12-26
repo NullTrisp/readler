@@ -1,5 +1,21 @@
 # Changelog
 
+## [1.3.0](https://github.com/NullTrisp/readler/compare/v1.2.0...v1.3.0) (2026-12-26)
+
+
+### Features
+
+* animate reader page transitions ([#24](https://github.com/NullTrisp/readler/issues/24)) ([15cc864](https://github.com/NullTrisp/readler/commit/15cc8640ef01891f9a71c91f9b106b6240b08800))
+* download all comics from Drive folders ([#23](https://github.com/NullTrisp/readler/issues/23)) ([7f4dbe0](https://github.com/NullTrisp/readler/commit/7f4dbe05dec3ced7c4d76059314bcc440e7d5538))
+* group downloads by folder ([#21](https://github.com/NullTrisp/readler/issues/21)) ([3bb94cf](https://github.com/NullTrisp/readler/commit/3bb94cf4387180b9e20148e0b7d840b36944f4ad))
+* integrate develop into master ([#19](https://github.com/NullTrisp/readler/issues/19)) ([48cddc9](https://github.com/NullTrisp/readler/commit/48cddc993a677905367ca6e51228d08937fa0c50))
+* load Drive covers without downloading books ([#25](https://github.com/NullTrisp/readler/issues/25)) ([b915973](https://github.com/NullTrisp/readler/commit/b915973cc7c4c0fd0f8b7ea9f8316eb976cc5691))
+
+
+### Bug Fixes
+
+* handle Android back in library folders ([#22](https://github.com/NullTrisp/readler/issues/22)) ([3afe259](https://github.com/NullTrisp/readler/commit/3afe25952f0e0418951531a71a9f91f40ef9d897))
+
 ## [1.2.0](https://github.com/NullTrisp/readler/compare/v1.1.0...v1.2.0) (2026-12-23)
 
 
