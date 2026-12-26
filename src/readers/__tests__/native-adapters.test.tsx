@@ -40,6 +40,8 @@ it('restores EPUB position, reports metadata and location, and navigates to a se
   expect(onMetadata).toHaveBeenCalledWith({ title: 'Book', author: 'Ada' });
   expect(onLocation).toHaveBeenCalledWith({ kind: 'epubCfi', cfi: 'middle', percent: 0.5 }, 0.5);
   expect(onToggleControls).toHaveBeenCalledTimes(1);
+  await act(async () => { reader.props.onSwipeLeft(); });
+  expect(onNextPageBoundary).not.toHaveBeenCalled();
   expect(ref.current!.previous()).toBe(true);
   expect(ref.current!.next()).toBe(true);
   ref.current!.seek(0.7);
