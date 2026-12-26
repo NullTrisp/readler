@@ -5,6 +5,7 @@ const mockUseState = jest.fn();
 const mockUseEffect = jest.fn();
 const mockUseRef = jest.fn((current: unknown) => ({ current }));
 const mockUseImperativeHandle = jest.fn((ref: { current: unknown }, create: () => unknown) => { ref.current = create(); });
+const mockEpub = jest.fn();
 let stateValues: unknown[] = [];
 let stateIndex = 0;
 
@@ -19,6 +20,7 @@ jest.mock('react', () => ({
 }));
 
 jest.mock('expo-image', () => ({ Image: 'image' }));
+jest.mock('epubjs', () => ({ __esModule: true, default: (...args: unknown[]) => mockEpub(...args) }));
 jest.mock('react-native', () => ({
   ActivityIndicator: 'activity', Pressable: 'pressable', Text: 'text', View: 'view',
   Platform: { OS: 'web', select: (values: Record<string, unknown>) => values.web ?? values.default ?? values.native },
@@ -28,10 +30,12 @@ jest.mock('react-native', () => ({
 }));
 
 import { CbzReader } from '../cbz-reader.web';
+import { EpubReader } from '../epub-reader.web';
 import { PdfReader } from '../pdf-reader.web';
 
 type Renderable<T> = { render: (props: T, ref: { current: ReaderHandle | null }) => { props: Record<string, (...args: unknown[]) => void> } };
 const cbzRender = (CbzReader as unknown as Renderable<ReaderProps & { itemId: string; rtl: boolean }>).render;
+const epubRender = (EpubReader as unknown as Renderable<ReaderProps>).render;
 const pdfRender = (PdfReader as unknown as Renderable<ReaderProps>).render;
 
 function prepareState(values: unknown[]) {
@@ -107,4 +111,56 @@ it('opens the next EPUB book only for a forward horizontal swipe at the end', ()
 
   expect(onForwardSwipe).toHaveBeenCalledTimes(1);
   expect(document.removeEventListener).toHaveBeenCalledTimes(2);
+});
+
+it('attaches one EPUB swipe listener per rendered document and uses the latest boundary state', async () => {
+  prepareState([true, null]);
+  const effectCallbacks: Array<() => (() => void) | void> = [];
+  mockUseEffect.mockImplementation((callback: () => (() => void) | void) => { effectCallbacks.push(callback); });
+  let refIndex = 0;
+  mockUseRef.mockImplementation((current: unknown) => ({ current: refIndex++ === 0 ? {} : current }));
+  const onNextPageBoundary = jest.fn();
+  const handlers = new Map<string, EventListenerOrEventListenerObject>();
+  const contentDocument = {
+    addEventListener: jest.fn((name: string, listener: EventListenerOrEventListenerObject) => handlers.set(name, listener)),
+    removeEventListener: jest.fn(),
+  } as unknown as Document;
+  const renditionHandlers = new Map<string, (...args: unknown[]) => void>();
+  const rendition = {
+    on: jest.fn((name: string, listener: (...args: unknown[]) => void) => renditionHandlers.set(name, listener)),
+    display: jest.fn().mockResolvedValue(undefined),
+    destroy: jest.fn(),
+  };
+  const loadedBook = {
+    ready: Promise.resolve(),
+    locations: { generate: jest.fn().mockResolvedValue(undefined), percentageFromCfi: () => 1, cfiFromPercentage: () => 'end' },
+    loaded: { metadata: Promise.resolve({ title: 'Book', creator: 'Reader' }) },
+    renderTo: jest.fn(() => rendition),
+    destroy: jest.fn(),
+  };
+  mockEpub.mockReturnValue(loadedBook);
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = jest.fn().mockResolvedValue({ arrayBuffer: async () => new ArrayBuffer(0) }) as typeof fetch;
+  epubRender({
+    uri: 'book.epub', initialLocator: null, onLocation: jest.fn(), onToggleControls: jest.fn(), onNextPageBoundary,
+  }, { current: null });
+
+  const cleanup = effectCallbacks[1]();
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  renditionHandlers.get('relocated')?.({ atStart: false, atEnd: true, start: { cfi: 'end' } });
+  const rendered = renditionHandlers.get('rendered')!;
+  rendered(null, { contents: { document: contentDocument } });
+  rendered(null, { contents: { document: contentDocument } });
+  const fire = (name: string, x: number, y: number) => {
+    const handler = handlers.get(name) as (event: TouchEvent) => void;
+    handler({ changedTouches: [{ screenX: x, screenY: y }] } as unknown as TouchEvent);
+  };
+  fire('touchstart', 180, 90);
+  fire('touchend', 100, 90);
+  cleanup?.();
+
+  expect(contentDocument.addEventListener).toHaveBeenCalledTimes(2);
+  expect(onNextPageBoundary).toHaveBeenCalledTimes(1);
+  expect(rendition.destroy).toHaveBeenCalledTimes(1);
+  globalThis.fetch = originalFetch;
 });
