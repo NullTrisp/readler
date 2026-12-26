@@ -40,7 +40,7 @@ export const EpubReader = forwardRef<ReaderHandle, ReaderProps>(function EpubRea
         onLocation({ kind: 'epubCfi', cfi, percent }, percent);
       });
       const attachedDocuments = new WeakSet<Document>();
-      loadedRendition.on('rendered', (_section, view: { contents: { document: Document } }) => {
+      loadedRendition.on('rendered', (_section: unknown, view: { contents: { document: Document } }) => {
         const contentDocument = view.contents.document;
         if (attachedDocuments.has(contentDocument)) return;
         attachedDocuments.add(contentDocument);
