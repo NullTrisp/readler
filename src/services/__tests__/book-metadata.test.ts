@@ -47,7 +47,7 @@ describe('native book metadata extraction', () => {
     }
 
     class MockFile {
-      readonly exists: boolean;
+      exists: boolean;
       readonly extension: string;
       readonly name: string;
       readonly size: number;
@@ -61,10 +61,15 @@ describe('native book metadata extraction', () => {
         this.exists = this.uri === item.localUri;
       }
 
-      copy() {
+      copy(destination?: MockFile) {
         if (this.name !== '001-cover.png') return Promise.resolve();
         markCoverCopyStarted();
-        return new Promise<void>((resolve) => { finishCoverCopy = resolve; });
+        return new Promise<void>((resolve) => {
+          finishCoverCopy = () => {
+            if (destination) destination.exists = true;
+            resolve();
+          };
+        });
       }
 
       text() {
@@ -85,6 +90,17 @@ describe('native book metadata extraction', () => {
       getUncompressedSize: jest.fn(async () => 2048),
       isPasswordProtected: jest.fn(async () => false),
       unzip: jest.fn(async () => 'file:///cache/contents'),
+    }));
+    jest.doMock('expo-image-manipulator', () => ({
+      ImageManipulator: { manipulate: jest.fn((uri: string) => ({
+        resize: jest.fn(),
+        renderAsync: jest.fn(async () => ({ saveAsync: jest.fn(async () => ({ uri })) })),
+      })) },
+      SaveFormat: { JPEG: 'jpeg' },
+    }));
+    jest.doMock('@/data/repository', () => ({
+      getSetting: jest.fn(async () => '256'),
+      invalidateCoverCacheFiles: jest.fn(async () => undefined),
     }));
 
     const { extractBookMetadata } = jest.requireActual<typeof import('@/services/book-metadata')>(

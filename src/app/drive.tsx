@@ -14,7 +14,7 @@ type Crumb = DriveFolder;
 export default function DriveScreen() {
   const { t } = useTranslation();
   const colors = useReadlerTheme();
-  const { connectDrive, loading: importing, mode, ready } = useApp();
+  const { connectDrive, loading: importing, coverLoadProgress, mode, ready } = useApp();
   const [user, setUser] = useState<DriveUser | null>(null);
   const [folders, setFolders] = useState<DriveFolder[]>([]);
   const [crumbs, setCrumbs] = useState<Crumb[]>([{ id: 'root', name: t('myDrive') }]);
@@ -23,6 +23,16 @@ export default function DriveScreen() {
   useNoticeTimeout(error, setError);
   const current = crumbs[crumbs.length - 1];
   const buttonsDisabled = loading || importing;
+
+  const coverProgressNotice = coverLoadProgress && coverLoadProgress.total > 0 ? <View
+    accessibilityRole="progressbar"
+    accessibilityLiveRegion="polite"
+    accessibilityLabel={t('loadingCovers', { completed: coverLoadProgress.completed, total: coverLoadProgress.total })}
+    accessibilityValue={{ min: 0, max: coverLoadProgress.total, now: coverLoadProgress.completed }}
+    style={styles.coverProgress}>
+    <ActivityIndicator accessible={false} color={colors.primary} />
+    <AppText muted>{t('loadingCovers', { completed: coverLoadProgress.completed, total: coverLoadProgress.total })}</AppText>
+  </View> : null;
 
   const loadFolders = useCallback(async (folderId: string, nextCrumbs?: Crumb[]) => {
     setLoading(true);
@@ -89,6 +99,7 @@ export default function DriveScreen() {
     style={styles.loading}>
     <ActivityIndicator accessible={false} color={colors.primary} size="large" />
     <AppText muted>{t('loading')}</AppText>
+    {coverProgressNotice}
   </View>;
 
   const errorNotice = error ? <View
@@ -208,6 +219,8 @@ export default function DriveScreen() {
         {errorNotice}
       </View>
 
+      {!loading ? coverProgressNotice : null}
+
       {loading ? loadingState : <FlatList
         contentContainerStyle={styles.list}
         data={folders}
@@ -270,6 +283,7 @@ const styles = StyleSheet.create({
   breadcrumbText: { flex: 1 },
   chooseAction: { marginLeft: 'auto', maxWidth: '100%' },
   content: { alignSelf: 'center', flex: 1, maxWidth: 800, width: '100%' },
+  coverProgress: { alignItems: 'center', flexDirection: 'row', gap: 10, paddingHorizontal: 20, paddingVertical: 8 },
   disabled: { opacity: 0.55 },
   emptyFolders: { alignItems: 'center', flex: 1, gap: 12, justifyContent: 'center', padding: 32 },
   emptyIcon: { alignItems: 'center', borderRadius: 28, height: 56, justifyContent: 'center', width: 56 },

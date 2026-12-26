@@ -131,6 +131,8 @@ export async function replaceSourceItems(source: ContentSourceRecord, items: Sca
       const incomingCoverVersion = Math.max(0, Math.floor(item.coverExtractionVersion ?? 0));
       const existingCoverVersion = existing?.cover_extraction_version ?? 0;
       const preserveExtractedCover = contentUnchanged && existingCoverVersion > incomingCoverVersion;
+      const preserveCachedCover = contentUnchanged && existing?.cover_uri?.startsWith('file://')
+        && !item.coverUri?.startsWith('file://');
       const title = preserveMetadata
         ? existing!.title
         : item.title?.trim() || item.name.replace(/\.[^.]+$/, '');
@@ -144,7 +146,7 @@ export async function replaceSourceItems(source: ContentSourceRecord, items: Sca
       const pageCount = preserveMetadata ? existing!.page_count : item.pageCount ?? null;
       const metadataExtracted = incomingMetadata || preserveMetadata;
       const coverExtractionVersion = preserveExtractedCover ? existingCoverVersion : incomingCoverVersion;
-      const coverUri = preserveExtractedCover
+      const coverUri = preserveExtractedCover || preserveCachedCover
         ? existing?.cover_uri ?? null
         : contentUnchanged
           ? item.coverUri ?? existing?.cover_uri ?? null
@@ -336,6 +338,21 @@ export async function updateItemMetadata(
     args.push(expectedFingerprint.providerKey, expectedFingerprint.size, expectedFingerprint.modifiedAt);
   }
   await database.runAsync(`UPDATE library_items SET ${updates.join(', ')} WHERE ${where}`, ...args);
+}
+
+/** Clear references to cache files that have been evicted, so enrichment can recreate them. */
+export async function invalidateCoverCacheFiles(uris: readonly string[]) {
+  if (!uris.length) return;
+  const database = await getDatabase();
+  for (let offset = 0; offset < uris.length; offset += 500) {
+    const batch = uris.slice(offset, offset + 500);
+    const placeholders = batch.map(() => '?').join(', ');
+    await database.runAsync(
+      `UPDATE library_items SET cover_uri=NULL, cover_extraction_version=0, updated_at=? WHERE cover_uri IN (${placeholders})`,
+      now(),
+      ...batch,
+    );
+  }
 }
 
 function serializeSubjects(subjects: readonly string[] | null | undefined) {

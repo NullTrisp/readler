@@ -53,9 +53,9 @@ GitHub withholds repository secrets from fork pull requests. A maintainer can re
 
 ## Android APK previews
 
-Add `apk-preview` to an open pull request whose source branch is in `NullTrisp/readler`. GitHub Actions builds the commit at the tip of the PR when you add the label and posts a download link in a PR comment. Download the artifact while signed in to GitHub and extract `readler.apk`. The artifact is available for up to seven days.
+Add `apk-preview` to an open pull request whose source branch is in `NullTrisp/readler`. GitHub Actions builds the commit at the tip of the PR on its own runner with EAS Build's local mode, then posts a download link in a PR comment. The APK compilation runs in GitHub Actions instead of Expo's build servers. Download the artifact while signed in to GitHub and extract `readler.apk`. The artifact is available for up to seven days.
 
-Removing `apk-preview` deletes the PR's preview artifact and download comment from GitHub. To build a newer commit, push it to the PR, then remove and reapply the label. The preview uses the existing EAS `preview` profile and Android package `com.nicolas.readler`. It can replace an installed Readler build with the same signing key.
+Removing `apk-preview` deletes the PR's preview artifact and download comment from GitHub. To build a newer commit, push it to the PR, then remove and reapply the label. The preview uses the existing EAS `preview` profile and Android package `com.nicolas.readler`. `EXPO_TOKEN` is still required so EAS CLI can retrieve the existing Android signing credentials; this keeps previews installable over an existing Readler build signed with the same key.
 
 ## Android APK releases
 

@@ -19,7 +19,7 @@ const MAX_UNCOMPRESSED = 2 * 1024 * 1024 * 1024;
 interface CbzProps extends ReaderProps { itemId: string; rtl: boolean; }
 
 export const CbzReader = forwardRef<ReaderHandle, CbzProps>(function CbzReader(
-  { uri, initialLocator, itemId, rtl, onLocation, onToggleControls, onMetadata }, ref,
+  { uri, initialLocator, itemId, rtl, onLocation, onToggleControls, onNextPageBoundary, onMetadata }, ref,
 ) {
   const { width, height } = useWindowDimensions();
   const [naturalPages, setNaturalPages] = useState<string[]>([]);
@@ -34,7 +34,8 @@ export const CbzReader = forwardRef<ReaderHandle, CbzProps>(function CbzReader(
   const handleSwipe = useCallback((direction: -1 | 1) => {
     const next = index + direction;
     if (next >= 0 && next < pages.length) move(next);
-  }, [index, move, pages.length]);
+    else if (direction > 0) onNextPageBoundary?.();
+  }, [index, move, onNextPageBoundary, pages.length]);
   useEffect(() => {
     let mounted = true;
     void prepareCbz(uri, itemId).then(({ pages: value, metadata }) => {

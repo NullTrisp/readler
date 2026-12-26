@@ -13,6 +13,9 @@ const mockSeek = jest.fn();
 const mockNext = jest.fn(() => true);
 const mockPrevious = jest.fn(() => true);
 const mockT = (key: string) => key;
+const mockWithTiming = jest.fn((value: number, _config?: unknown) => value);
+const mockSharedAssignments: number[] = [];
+let mockReduceMotion = false;
 jest.mock('expo-router', () => ({ router: { canGoBack: () => false, replace: jest.fn(), back: jest.fn() }, useLocalSearchParams: () => ({ id: 'one' }) }));
 jest.mock('expo-status-bar', () => ({ StatusBar: 'status-bar' }));
 jest.mock('expo-symbols', () => ({ SymbolView: 'symbol' }));
@@ -25,6 +28,21 @@ jest.mock('react-native', () => ({
   useWindowDimensions: () => ({ width: 400, height: 800 }),
 }));
 jest.mock('react-native-safe-area-context', () => ({ SafeAreaView: 'safe-area' }));
+jest.mock('react-native-reanimated', () => ({
+  __esModule: true,
+  default: { View: 'animated-view' },
+  Easing: { out: (value: unknown) => value, cubic: 'cubic' },
+  useAnimatedStyle: (factory: () => unknown) => factory(),
+  useReducedMotion: () => mockReduceMotion,
+  useSharedValue: (initial: number) => {
+    let value = initial;
+    return {
+      get: () => value,
+      set: (next: number) => { value = next; mockSharedAssignments.push(next); },
+    };
+  },
+  withTiming: (value: number, config: unknown) => mockWithTiming(value, config),
+}));
 jest.mock('@/components/readler-ui', () => ({ AppText: 'text', Loading: 'loading', confirmAction: jest.fn(), palette: { green300: 'green', green800: 'green' } }));
 jest.mock('@/data/repository', () => ({ getLibraryItem: jest.fn(), getProgress: jest.fn(), getSetting: jest.fn(), listBookmarks: jest.fn(), saveProgress: jest.fn(), setSetting: jest.fn(), toggleBookmark: jest.fn(), updateItemMetadata: jest.fn() }));
 jest.mock('@/services/local-source', () => ({ materializeLocalItem: jest.fn() }));
@@ -48,6 +66,8 @@ let renderer: ReactTestRenderer;
 
 beforeEach(() => {
   jest.clearAllMocks();
+  mockSharedAssignments.length = 0;
+  mockReduceMotion = false;
   mockNext.mockReturnValue(true);
   mockPrevious.mockReturnValue(true);
   (globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -97,6 +117,24 @@ it('seeks with accessibility actions and moves pages', async () => {
   expect(mockPrevious).toHaveBeenCalledTimes(1);
 });
 
+it('animates both page directions and reduces motion when requested', async () => {
+  await mount();
+  const reader = renderer.root.findByType('cbz-reader' as unknown as React.ElementType);
+  const next = { kind: 'page', index: 4, total: 10 };
+  await act(async () => { reader.props.onLocation(next, 0.4); });
+  expect(mockWithTiming).toHaveBeenLastCalledWith(0, { duration: 180, easing: 'cubic' });
+  expect(mockSharedAssignments.slice(-2)).toEqual([24, 0]);
+  await act(async () => { reader.props.onLocation({ kind: 'page', index: 3, total: 10 }, 0.3); });
+  expect(mockSharedAssignments.slice(-2)).toEqual([-24, 0]);
+
+  await act(async () => renderer.unmount());
+  mockReduceMotion = true;
+  await mount();
+  const reducedMotionReader = renderer.root.findByType('cbz-reader' as unknown as React.ElementType);
+  await act(async () => { reducedMotionReader.props.onLocation({ kind: 'page', index: 4, total: 10 }, 0.4); });
+  expect(mockWithTiming).toHaveBeenLastCalledWith(0, { duration: 0, easing: 'cubic' });
+});
+
 it('shows a recovery screen when the file is unavailable', async () => {
   (materializeLocalItem as jest.Mock).mockRejectedValue(new Error('File unavailable'));
   await mount();
@@ -113,7 +151,7 @@ it('does not open a book from the inactive library', async () => {
   expect(materializeLocalItem).not.toHaveBeenCalled();
 });
 
-it('confirms and downloads the next Drive book when the reader reaches its end', async () => {
+it('opens and downloads the next Drive book when the reader reaches its end', async () => {
   jest.useFakeTimers();
   const driveBook = { ...book, sourceKind: 'drive', sourceId: 'drive', relativePath: 'Book.cbz' };
   const nextBook = { ...driveBook, id: 'two', title: 'Book 2', relativePath: 'Book 2.cbz', localUri: null };
@@ -124,9 +162,8 @@ it('confirms and downloads the next Drive book when the reader reaches its end',
   (syncReadingState as jest.Mock).mockResolvedValue(undefined);
   mockNext.mockReturnValue(false);
   await mount();
-  await act(async () => { control('next').props.onPress(); });
-  expect(confirmAction).toHaveBeenCalledWith('openNextBookTitle', 'openAdjacentBookDownloadHint', 'cancel', 'openBook', expect.any(Function));
-  await act(async () => { (confirmAction as jest.Mock).mock.calls[0][4](); });
+  await act(async () => { control('next').props.onPress(); await Promise.resolve(); });
+  expect(confirmAction).not.toHaveBeenCalled();
   expect(saveProgress).toHaveBeenCalledWith(driveBook, locator, 0.3);
   expect(startDownload).toHaveBeenCalledWith(nextBook);
   expect(router.replace).toHaveBeenCalledWith({ pathname: '/reader', params: { id: 'two' } });

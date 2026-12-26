@@ -2,7 +2,9 @@ import { randomUUID } from 'expo-crypto';
 
 import type { ContentSourceRecord, ScanItem, SyncEnvelopeV1 } from '@/domain/models';
 import { formatFromName } from '@/domain/models';
-import { replaceSourceItems, saveSource } from '@/data/repository';
+import { listLibrary, replaceSourceItems, saveSource, updateItemMetadata } from '@/data/repository';
+import { cacheDriveCover } from './drive-cover';
+import { withTimeoutSignal } from './with-timeout';
 
 import {
   DRIVE_SCOPES,
@@ -24,6 +26,11 @@ export interface DriveFolder {
   name: string;
 }
 
+export interface DriveCoverProgress {
+  completed: number;
+  total: number;
+}
+
 interface DriveFile {
   id: string;
   name: string;
@@ -35,12 +42,15 @@ interface DriveFile {
 
 async function driveFetch<T>(path: string, init?: RequestInit): Promise<T> {
   const accessToken = await getDriveAccessToken();
-  const response = await fetch(`${DRIVE_API}${path}`, {
-    ...init,
-    headers: { Authorization: `Bearer ${accessToken}`, ...init?.headers },
+  return withTimeoutSignal(async (signal) => {
+    const response = await fetch(`${DRIVE_API}${path}`, {
+      ...init,
+      headers: { Authorization: `Bearer ${accessToken}`, ...init?.headers },
+      signal,
+    });
+    if (!response.ok) throw new Error(`Google Drive request failed (${response.status}).`);
+    return (await response.json()) as T;
   });
-  if (!response.ok) throw new Error(`Google Drive request failed (${response.status}).`);
-  return (await response.json()) as T;
 }
 
 export async function listDriveFolders(parentId = 'root') {
@@ -88,7 +98,11 @@ async function listChildren(parentId: string, foldersOnly = false) {
   return all;
 }
 
-export async function connectDriveFolder(folder: DriveFolder, accountId: string) {
+export async function connectDriveFolder(
+  folder: DriveFolder,
+  accountId: string,
+  onCoverProgress?: (progress: DriveCoverProgress) => void,
+) {
   const source: ContentSourceRecord = {
     id: randomUUID(),
     kind: 'drive',
@@ -99,16 +113,43 @@ export async function connectDriveFolder(folder: DriveFolder, accountId: string)
     lastScanAt: null,
   };
   await saveSource(source);
-  await scanDriveSource(source);
+  await scanDriveSource(source, onCoverProgress);
   return source;
 }
 
-export async function scanDriveSource(source: ContentSourceRecord) {
+export async function scanDriveSource(source: ContentSourceRecord, onCoverProgress?: (progress: DriveCoverProgress) => void) {
   if (!source.rootRef) throw new Error('No Google Drive folder is connected.');
   const items: ScanItem[] = [];
   await walkDrive(source.rootRef, '', items);
   await replaceSourceItems(source, items);
+  await loadDriveCovers(source, onCoverProgress);
   return items;
+}
+
+/** Load available Drive covers for indexed items without rescanning folders or downloading books. */
+export async function loadDriveCovers(source: ContentSourceRecord, onProgress?: (progress: DriveCoverProgress) => void) {
+  if (source.kind !== 'drive') return;
+  const library = await listLibrary();
+  const sourceItems = library.filter((item) => item.sourceId === source.id && item.sourceKind === 'drive'
+    && item.coverExtractionVersion <= 0 && !item.coverUri?.startsWith('file://'));
+  const progress: DriveCoverProgress = { completed: 0, total: sourceItems.length };
+  onProgress?.({ ...progress });
+  let next = 0;
+  await Promise.all(Array.from({ length: Math.min(3, sourceItems.length) }, async () => {
+    while (next < sourceItems.length) {
+      const item = sourceItems[next++];
+      try {
+        const coverUri = await cacheDriveCover(item);
+        if (coverUri) await updateItemMetadata(item.id, { coverUri }, {
+          providerKey: item.providerKey, size: item.size, modifiedAt: item.modifiedAt,
+        });
+      } catch {
+        // Cover extraction is optional; the Drive thumbnail or placeholder remains usable.
+      }
+      progress.completed += 1;
+      onProgress?.({ ...progress });
+    }
+  }));
 }
 
 async function walkDrive(folderId: string, path: string, items: ScanItem[]) {

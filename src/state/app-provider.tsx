@@ -21,7 +21,7 @@ import {
 } from '@/domain/models';
 import { useNoticeTimeout } from '@/hooks/use-notice-timeout';
 import i18n from '@/i18n';
-import { connectDriveFolder, scanDriveSource, signOutDrive, type DriveFolder } from '@/services/drive';
+import { connectDriveFolder, loadDriveCovers as loadCoversFromDrive, scanDriveSource, signOutDrive, type DriveCoverProgress, type DriveFolder } from '@/services/drive';
 import { pauseDownload } from '@/services/downloads';
 import { disconnectLocalSource, importLocalFiles, linkAndroidFolder, materializeLocalItem, scanLocalSource } from '@/services/local-source';
 import { extractBookMetadata } from '@/services/book-metadata';
@@ -40,9 +40,11 @@ interface AppContextValue {
   loading: boolean;
   error: string | null;
   mode: LibraryMode | null;
+  coverLoadProgress: DriveCoverProgress | null;
   items: LibraryItem[];
   sources: ContentSourceRecord[];
   refresh(filter?: LibraryFilter): Promise<void>;
+  loadDriveCovers(): Promise<void>;
   refreshSources(): Promise<void>;
   importFiles(): Promise<boolean>;
   linkFolder(): Promise<boolean>;
@@ -64,6 +66,7 @@ export function AppProvider({ children }: PropsWithChildren) {
   const [mode, setMode] = useState<LibraryMode | null>(null);
   const [items, setItems] = useState<LibraryItem[]>([]);
   const [sources, setSources] = useState<ContentSourceRecord[]>([]);
+  const [coverLoadProgress, setCoverLoadProgress] = useState<DriveCoverProgress | null>(null);
   const modeRef = useRef<LibraryMode | null>(null);
   const modeGeneration = useRef(0);
   const enrichingMetadata = useRef(false);
@@ -118,6 +121,22 @@ export function AppProvider({ children }: PropsWithChildren) {
       setLoading(false);
     }
   }, []);
+
+  const reportDriveCoverProgress = useCallback((progress: DriveCoverProgress) => {
+    setCoverLoadProgress(progress.total > 0 ? progress : null);
+  }, []);
+
+  const loadDriveCovers = useCallback(() => run(async () => {
+    if (modeRef.current !== 'drive') return;
+    const drive = sources.find((source) => source.kind === 'drive');
+    if (!drive) return;
+    try {
+      await loadCoversFromDrive(drive, (progress) => setCoverLoadProgress(progress.total > 0 ? progress : null));
+      await refresh();
+    } finally {
+      setCoverLoadProgress(null);
+    }
+  }), [refresh, run, sources]);
 
   useEffect(() => {
     void (async () => {
@@ -183,13 +202,19 @@ export function AppProvider({ children }: PropsWithChildren) {
       if (!drive) { void refresh(); return; }
       const isStale = !drive.lastScanAt || Date.now() - Date.parse(drive.lastScanAt) > 15 * 60 * 1000;
       void (async () => {
-        if (isStale) await scanDriveSource(drive);
+        if (isStale) {
+          try {
+            await scanDriveSource(drive, reportDriveCoverProgress);
+          } finally {
+            setCoverLoadProgress(null);
+          }
+        } else await loadDriveCovers();
         await syncReadingState(drive);
         await Promise.all([refresh(), refreshSources()]);
       })().catch(() => undefined);
     });
     return () => subscription.remove();
-  }, [refresh, refreshSources, sources]);
+  }, [loadDriveCovers, refresh, refreshSources, reportDriveCoverProgress, sources]);
 
   const changeLibraryMode = useCallback(
     (nextMode: LibraryMode) => run(async () => {
@@ -232,7 +257,14 @@ export function AppProvider({ children }: PropsWithChildren) {
       if (modeRef.current === 'local') return;
       const existing = (await listSources()).find((source) => source.kind === 'drive');
       if (existing) await removeSource(existing.id);
-      const source = await connectDriveFolder(folder, accountId);
+      let source: ContentSourceRecord;
+      try {
+        source = await connectDriveFolder(folder, accountId, (progress) => {
+          setCoverLoadProgress(progress.total > 0 ? progress : null);
+        });
+      } finally {
+        setCoverLoadProgress(null);
+      }
       await setSetting('onboardingComplete', 'true');
       await activateMode('drive');
       router.replace('/');
@@ -256,7 +288,11 @@ export function AppProvider({ children }: PropsWithChildren) {
     () => run(async () => {
       for (const source of sources) {
         if (source.kind === 'drive') {
-          await scanDriveSource(source);
+          try {
+            await scanDriveSource(source, reportDriveCoverProgress);
+          } finally {
+            setCoverLoadProgress(null);
+          }
           await syncReadingState(source);
         } else if (source.kind === 'android-folder') {
           await scanLocalSource(source);
@@ -266,13 +302,13 @@ export function AppProvider({ children }: PropsWithChildren) {
       }
       await Promise.all([refresh(), refreshSources()]);
     }),
-    [refresh, refreshSources, run, sources],
+    [refresh, refreshSources, reportDriveCoverProgress, run, sources],
   );
 
   const value = useMemo<AppContextValue>(() => ({
-    ready, loading, error, mode, items, sources, refresh, refreshSources, importFiles,
+    ready, loading, error, mode, coverLoadProgress, items, sources, refresh, loadDriveCovers, refreshSources, importFiles,
     linkFolder, changeLibraryMode, connectDrive, disconnectSource, sync, clearError: () => setError(null),
-  }), [ready, loading, error, mode, items, sources, refresh, refreshSources, importFiles, linkFolder, changeLibraryMode, connectDrive, disconnectSource, sync]);
+  }), [ready, loading, error, mode, coverLoadProgress, items, sources, refresh, loadDriveCovers, refreshSources, importFiles, linkFolder, changeLibraryMode, connectDrive, disconnectSource, sync]);
 
   return <AppContext.Provider value={value}>{children}</AppContext.Provider>;
 }

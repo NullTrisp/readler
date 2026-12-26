@@ -7,11 +7,15 @@ import { signInToDrive, signOutDrive } from '@/services/drive';
 import { confirmAction } from '@/components/readler-ui';
 import { deleteAllSynchronizedData, deleteLocalAndSynchronizedData } from '@/services/sync';
 import { router } from 'expo-router';
+import { getSetting, setSetting } from '@/data/repository';
+import { trimCoverCache } from '@/services/drive-cover';
 
 jest.mock('expo-router', () => ({ router: { push: jest.fn() } }));
 jest.mock('react-i18next', () => ({ useTranslation: () => ({ t: (key: string) => key }) }));
 jest.mock('@/state/app-provider', () => ({ useApp: jest.fn(), canLinkFolder: false }));
 jest.mock('@/services/drive', () => ({ signInToDrive: jest.fn(), signOutDrive: jest.fn() }));
+jest.mock('@/data/repository', () => ({ getSetting: jest.fn(async () => '256'), setSetting: jest.fn(async () => undefined) }));
+jest.mock('@/services/drive-cover', () => ({ trimCoverCache: jest.fn(async () => undefined) }));
 jest.mock('@/services/sync', () => ({ deleteAllSynchronizedData: jest.fn(), deleteLocalAndSynchronizedData: jest.fn() }));
 jest.mock('@/components/readler-ui', () => {
   const React = jest.requireActual<typeof import('react')>('react');
@@ -107,6 +111,16 @@ test('refreshes after confirmed deletion of local and synchronized reading data'
   expect(deleteLocalAndSynchronizedData).toHaveBeenCalledTimes(1);
   expect(refresh).toHaveBeenCalledTimes(1);
   expect(JSON.stringify(renderer.toJSON())).toContain('allReadingDataDeleted');
+});
+
+test('loads the saved cover cache limit and trims the cache when the limit changes', async () => {
+  (getSetting as jest.Mock).mockResolvedValue('128');
+  await act(async () => { renderer = create(<SettingsScreen />); });
+  const cacheButtons = renderer.root.findAllByType('button').filter((entry) => entry.props.children === 'coverCacheOption');
+  expect(cacheButtons.map((entry) => entry.props.secondary)).toEqual([true, false, true, true]);
+  await act(async () => { cacheButtons[0].props.onPress(); await Promise.resolve(); });
+  expect(setSetting).toHaveBeenCalledWith('coverCacheLimitMb', '64');
+  expect(trimCoverCache).toHaveBeenCalledWith(64);
 });
 
 test('returns to Drive sign-in after signing out', async () => {

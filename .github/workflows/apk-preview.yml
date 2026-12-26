@@ -85,6 +85,7 @@ jobs:
       profile: preview
       artifact-name: ${{ needs.prepare.outputs.artifact-name }}
       retention-days: 7
+      local-build: true
     secrets:
       EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
 
