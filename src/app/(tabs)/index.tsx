@@ -43,7 +43,9 @@ export default function LibraryScreen() {
     sources,
     loading,
     error,
+    coverLoadProgress,
     refresh,
+    loadDriveCovers,
     sync,
     importFiles,
     linkFolder,
@@ -86,9 +88,10 @@ export default function LibraryScreen() {
   }, [activeLocation]));
 
   useFocusEffect(useCallback(() => {
-    void refresh().catch(() => undefined);
+    if (mode === 'drive') void loadDriveCovers().catch(() => undefined);
+    else void refresh().catch(() => undefined);
     return () => { pendingOpenId.current = null; };
-  }, [refresh]));
+  }, [loadDriveCovers, mode, refresh]));
 
   const columns = width >= 1400 ? 6 : width >= 1000 ? 4 : width >= 700 ? 3 : 2;
   const contentWidth = Math.min(width, CONTENT_MAX_WIDTH);
@@ -308,6 +311,7 @@ export default function LibraryScreen() {
     advancedFilterCount={advancedFilterCount}
     error={error}
     mode={mode}
+    coverLoadProgress={coverLoadProgress}
     downloadNotice={downloadNotice}
     location={activeLocation}
     breadcrumbParts={breadcrumbParts}

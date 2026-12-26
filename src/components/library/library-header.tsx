@@ -31,6 +31,7 @@ export function LibraryHeader({
   format,
   advancedFilterCount,
   error,
+  coverLoadProgress,
   mode,
   downloadNotice,
   location,
@@ -54,6 +55,7 @@ export function LibraryHeader({
   format: ContentFormat | 'all';
   advancedFilterCount: number;
   error: string | null;
+  coverLoadProgress: { completed: number; total: number } | null;
   mode: LibraryMode | null;
   downloadNotice: DownloadNotice | null;
   location: LibraryLocation;
@@ -149,6 +151,18 @@ export function LibraryHeader({
         style={styles.iconButton}>
         <Icon name={{ ios: 'xmark', android: 'close', web: 'close' }} color={colors.onSurfaceVariant} size={18} />
       </Pressable>
+    </View> : null}
+
+    {mode === 'drive' && coverLoadProgress && coverLoadProgress.total > 0 ? <View
+      accessibilityRole="progressbar"
+      accessibilityLiveRegion="polite"
+      accessibilityLabel={t('loadingCovers', { completed: coverLoadProgress.completed, total: coverLoadProgress.total })}
+      accessibilityValue={{ min: 0, max: coverLoadProgress.total, now: coverLoadProgress.completed }}
+      style={[styles.downloadBanner, { backgroundColor: colors.primaryContainer, borderColor: colors.primaryContainer }]}>
+      <ActivityIndicator color={colors.onPrimaryContainer} />
+      <AppText style={{ color: colors.onPrimaryContainer, flex: 1 }}>
+        {t('loadingCovers', { completed: coverLoadProgress.completed, total: coverLoadProgress.total })}
+      </AppText>
     </View> : null}
 
     {mode === 'drive' && downloadNotice ? <View
