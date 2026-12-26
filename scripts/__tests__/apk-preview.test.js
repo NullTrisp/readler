@@ -19,6 +19,8 @@ test('preview builds locally while the release workflow keeps the cloud build de
   const buildCommand = buildWorkflow.jobs.build.steps.find(({ name }) => name === 'Build APK locally with EAS Build').run;
   expect(buildCommand).toContain('--local');
   expect(buildCommand).toContain('--output readler.apk');
+  expect(buildWorkflow.jobs.build.steps.find(({ name }) => name === 'Set up Android SDK for local build').uses)
+    .toContain('be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd');
   expect(buildWorkflow.jobs.build.steps.find(({ name }) => name === 'Build APK on EAS').if).toBe('${{ !inputs.local-build }}');
 });
 
