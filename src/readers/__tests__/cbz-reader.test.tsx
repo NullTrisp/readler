@@ -240,6 +240,18 @@ it('wires a horizontal swipe to page navigation and a tap to reader controls', (
   expect(zoomableTree.props.children).toBeDefined();
 });
 
+it('opens the next book when swiping forward past the last CBZ page', () => {
+  const onNextPageBoundary = jest.fn();
+  const { tree } = renderWithState([['one.jpg', 'two.jpg'], null, 1], { onNextPageBoundary });
+  const pageElement = (tree as { props: { children: { type: (props: Record<string, unknown>) => unknown; props: Record<string, unknown> } } }).props.children;
+  pageElement.type(pageElement.props);
+
+  const swipe = mockGestureBuilders.find((builder) => builder.maxPointers.mock.calls.length > 0);
+  swipe?.['handler:onEnd']({ translationX: -80, velocityX: -100 });
+
+  expect(onNextPageBoundary).toHaveBeenCalledTimes(1);
+});
+
 it('runs pinch, pan, and double-tap gesture handlers', () => {
   const { tree } = renderWithState([['one.jpg'], null, 0]);
   const pageElement = (tree as { props: { children: { type: (props: Record<string, unknown>) => unknown; props: Record<string, unknown> } } }).props.children;

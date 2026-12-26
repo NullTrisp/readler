@@ -6,15 +6,18 @@ import { clampProgress } from '@/utils/locators';
 import type { ReaderHandle, ReaderProps } from './types';
 
 export const EpubReader = forwardRef<ReaderHandle, ReaderProps>(function EpubReader(
-  { uri, initialLocator, onLocation, onToggleControls, onMetadata },
+  { uri, initialLocator, onLocation, onToggleControls, onNextPageBoundary, onMetadata },
   ref,
 ) {
   const host = useRef<HTMLElement | null>(null);
   const book = useRef<Book | null>(null);
   const rendition = useRef<Rendition | null>(null);
   const boundary = useRef({ atStart: false, atEnd: false });
+  const nextPageBoundary = useRef(onNextPageBoundary);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => { nextPageBoundary.current = onNextPageBoundary; }, [onNextPageBoundary]);
 
   useEffect(() => {
     let mounted = true;
@@ -35,6 +38,27 @@ export const EpubReader = forwardRef<ReaderHandle, ReaderProps>(function EpubRea
         const cfi = location.start.cfi;
         const percent = clampProgress(loadedBook.locations.percentageFromCfi(cfi));
         onLocation({ kind: 'epubCfi', cfi, percent }, percent);
+      });
+      const attachedDocuments = new WeakSet<Document>();
+      loadedRendition.on('rendered', (_section, view: { contents: { document: Document } }) => {
+        const contentDocument = view.contents.document;
+        if (attachedDocuments.has(contentDocument)) return;
+        attachedDocuments.add(contentDocument);
+        let touchStart: { x: number; y: number } | null = null;
+        const onTouchStart = (event: TouchEvent) => {
+          const touch = event.changedTouches[0];
+          touchStart = touch ? { x: touch.screenX, y: touch.screenY } : null;
+        };
+        const onTouchEnd = (event: TouchEvent) => {
+          const touch = event.changedTouches[0];
+          if (touchStart && touch && touchStart.x - touch.screenX > 48 &&
+            Math.abs(touchStart.x - touch.screenX) > Math.abs(touchStart.y - touch.screenY) && boundary.current.atEnd) {
+            nextPageBoundary.current?.();
+          }
+          touchStart = null;
+        };
+        contentDocument.addEventListener('touchstart', onTouchStart, { passive: true });
+        contentDocument.addEventListener('touchend', onTouchEnd, { passive: true });
       });
       loadedRendition.on('click', onToggleControls);
       await loadedRendition.display(initialLocator?.kind === 'epubCfi' ? initialLocator.cfi : undefined);

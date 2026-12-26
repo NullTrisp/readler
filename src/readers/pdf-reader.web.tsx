@@ -6,13 +6,15 @@ import { pageFromProgress } from '@/utils/locators';
 import type { ReaderHandle, ReaderProps } from './types';
 
 export const PdfReader = forwardRef<ReaderHandle, ReaderProps>(function PdfReader(
-  { uri, initialLocator, onLocation, onToggleControls, onMetadata },
+  { uri, initialLocator, onLocation, onToggleControls, onNextPageBoundary, onMetadata },
   ref,
 ) {
   const { width, height } = useWindowDimensions();
   const canvas = useRef<HTMLCanvasElement | null>(null);
   const document = useRef<PDFDocumentProxy | null>(null);
   const renderTask = useRef<RenderTask | null>(null);
+  const touchStart = useRef<{ x: number; y: number } | null>(null);
+  const touchWasSwipe = useRef(false);
   const [page, setPage] = useState(initialLocator?.kind === 'page' ? initialLocator.index : 1);
   const [pages, setPages] = useState(initialLocator?.kind === 'page' ? initialLocator.total ?? 1 : 1);
   const [loading, setLoading] = useState(true);
@@ -91,7 +93,29 @@ export const PdfReader = forwardRef<ReaderHandle, ReaderProps>(function PdfReade
   }));
 
   if (error) return <View style={styles.center}><Text style={styles.error}>{error}</Text></View>;
-  return <Pressable style={styles.center} onPress={onToggleControls}>
+  return <Pressable style={styles.center}
+    onPress={() => {
+      if (touchWasSwipe.current) { touchWasSwipe.current = false; return; }
+      onToggleControls();
+    }}
+    onTouchStart={(event) => {
+      const touch = event.nativeEvent.touches[0];
+      touchStart.current = touch ? { x: touch.pageX, y: touch.pageY } : null;
+      touchWasSwipe.current = false;
+    }}
+    onTouchEnd={(event) => {
+      const start = touchStart.current;
+      const touch = event.nativeEvent.changedTouches[0];
+      touchStart.current = null;
+      if (!start || !touch) return;
+      const dx = touch.pageX - start.x;
+      const dy = touch.pageY - start.y;
+      if (Math.abs(dy) > 48 && Math.abs(dy) > Math.abs(dx)) {
+        touchWasSwipe.current = true;
+        if (dy < 0 && page >= pages) onNextPageBoundary?.();
+        setTimeout(() => { touchWasSwipe.current = false; }, 0);
+      }
+    }}>
     <canvas ref={canvas} style={{ display: loading ? 'none' : 'block', maxWidth: '100%', maxHeight: '100%' }} />
     {loading ? <ActivityIndicator color="#81C784" /> : null}
   </Pressable>;

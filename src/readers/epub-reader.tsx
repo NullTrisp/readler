@@ -7,7 +7,7 @@ import type { ReaderHandle, ReaderProps } from './types';
 import { clampProgress, normalizeEpubProgress } from '@/utils/locators';
 
 export const EpubReader = forwardRef<ReaderHandle, ReaderProps>(function EpubReader(
-  { uri, initialLocator, onLocation, onToggleControls, onMetadata },
+  { uri, initialLocator, onLocation, onToggleControls, onNextPageBoundary, onMetadata },
   ref,
 ) {
   const { atEnd, atStart, goNext, goPrevious, goToLocation, getLocations, getMeta, isLoading } = useReader();
@@ -36,6 +36,7 @@ export const EpubReader = forwardRef<ReaderHandle, ReaderProps>(function EpubRea
         onMetadata?.({ title: meta.title, author: meta.author });
       }}
       onSingleTap={onToggleControls}
+      onSwipeLeft={() => { if (atEnd) onNextPageBoundary?.(); }}
       renderLoadingFileComponent={() => <View style={styles.loading}><ActivityIndicator color="#2E7D32" /></View>}
       renderOpeningBookComponent={() => <View style={styles.loading}><ActivityIndicator color="#2E7D32" /></View>}
       onLocationChange={(_total, location, progress) => {

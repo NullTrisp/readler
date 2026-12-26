@@ -168,6 +168,8 @@ export default function ReaderScreen() {
     );
   }, [item, items, openAdjacentBook, openingBook, t]);
 
+  const onNextPageBoundary = useCallback(() => movePage(1), [movePage]);
+
   useEffect(() => {
     if (Platform.OS !== 'web') return;
     const onKeyDown = (event: KeyboardEvent) => {
@@ -202,6 +204,7 @@ export default function ReaderScreen() {
     initialLocator: locator,
     onLocation,
     onToggleControls: toggleControls,
+    onNextPageBoundary,
     onMetadata,
   };
   return <View style={styles.container}><StatusBar hidden={!controls} style="light" />
