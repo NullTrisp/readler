@@ -151,7 +151,7 @@ it('does not open a book from the inactive library', async () => {
   expect(materializeLocalItem).not.toHaveBeenCalled();
 });
 
-it('confirms and downloads the next Drive book when the reader reaches its end', async () => {
+it('opens and downloads the next Drive book when the reader reaches its end', async () => {
   jest.useFakeTimers();
   const driveBook = { ...book, sourceKind: 'drive', sourceId: 'drive', relativePath: 'Book.cbz' };
   const nextBook = { ...driveBook, id: 'two', title: 'Book 2', relativePath: 'Book 2.cbz', localUri: null };
@@ -162,9 +162,8 @@ it('confirms and downloads the next Drive book when the reader reaches its end',
   (syncReadingState as jest.Mock).mockResolvedValue(undefined);
   mockNext.mockReturnValue(false);
   await mount();
-  await act(async () => { control('next').props.onPress(); });
-  expect(confirmAction).toHaveBeenCalledWith('openNextBookTitle', 'openAdjacentBookDownloadHint', 'cancel', 'openBook', expect.any(Function));
-  await act(async () => { (confirmAction as jest.Mock).mock.calls[0][4](); });
+  await act(async () => { control('next').props.onPress(); await Promise.resolve(); });
+  expect(confirmAction).not.toHaveBeenCalled();
   expect(saveProgress).toHaveBeenCalledWith(driveBook, locator, 0.3);
   expect(startDownload).toHaveBeenCalledWith(nextBook);
   expect(router.replace).toHaveBeenCalledWith({ pathname: '/reader', params: { id: 'two' } });
