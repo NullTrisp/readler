@@ -122,6 +122,10 @@ export function AppProvider({ children }: PropsWithChildren) {
     }
   }, []);
 
+  const reportDriveCoverProgress = useCallback((progress: DriveCoverProgress) => {
+    setCoverLoadProgress(progress.total > 0 ? progress : null);
+  }, []);
+
   const loadDriveCovers = useCallback(() => run(async () => {
     if (modeRef.current !== 'drive') return;
     const drive = sources.find((source) => source.kind === 'drive');
@@ -198,14 +202,19 @@ export function AppProvider({ children }: PropsWithChildren) {
       if (!drive) { void refresh(); return; }
       const isStale = !drive.lastScanAt || Date.now() - Date.parse(drive.lastScanAt) > 15 * 60 * 1000;
       void (async () => {
-        if (isStale) await scanDriveSource(drive);
-        else await loadDriveCovers();
+        if (isStale) {
+          try {
+            await scanDriveSource(drive, reportDriveCoverProgress);
+          } finally {
+            setCoverLoadProgress(null);
+          }
+        } else await loadDriveCovers();
         await syncReadingState(drive);
         await Promise.all([refresh(), refreshSources()]);
       })().catch(() => undefined);
     });
     return () => subscription.remove();
-  }, [loadDriveCovers, refresh, refreshSources, sources]);
+  }, [loadDriveCovers, refresh, refreshSources, reportDriveCoverProgress, sources]);
 
   const changeLibraryMode = useCallback(
     (nextMode: LibraryMode) => run(async () => {
@@ -279,7 +288,11 @@ export function AppProvider({ children }: PropsWithChildren) {
     () => run(async () => {
       for (const source of sources) {
         if (source.kind === 'drive') {
-          await scanDriveSource(source);
+          try {
+            await scanDriveSource(source, reportDriveCoverProgress);
+          } finally {
+            setCoverLoadProgress(null);
+          }
           await syncReadingState(source);
         } else if (source.kind === 'android-folder') {
           await scanLocalSource(source);
@@ -289,7 +302,7 @@ export function AppProvider({ children }: PropsWithChildren) {
       }
       await Promise.all([refresh(), refreshSources()]);
     }),
-    [refresh, refreshSources, run, sources],
+    [refresh, refreshSources, reportDriveCoverProgress, run, sources],
   );
 
   const value = useMemo<AppContextValue>(() => ({
