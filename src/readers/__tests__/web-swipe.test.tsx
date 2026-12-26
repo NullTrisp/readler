@@ -21,7 +21,9 @@ jest.mock('react', () => ({
 jest.mock('expo-image', () => ({ Image: 'image' }));
 jest.mock('react-native', () => ({
   ActivityIndicator: 'activity', Pressable: 'pressable', Text: 'text', View: 'view',
+  Platform: { OS: 'web', select: (values: Record<string, unknown>) => values.web ?? values.default ?? values.native },
   StyleSheet: { create: (styles: unknown) => styles },
+  TurboModuleRegistry: { get: () => null, getEnforcing: () => ({}) },
   useWindowDimensions: () => ({ width: 400, height: 800 }),
 }));
 
