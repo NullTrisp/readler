@@ -146,7 +146,11 @@ it('attaches one EPUB swipe listener per rendered document and uses the latest b
   }, { current: null });
 
   const cleanup = effectCallbacks[1]();
-  await new Promise((resolve) => setTimeout(resolve, 0));
+  for (let attempt = 0; attempt < 10 && !renditionHandlers.has('rendered'); attempt += 1) {
+    await new Promise((resolve) => setTimeout(resolve, 0));
+  }
+  expect(mockEpub).toHaveBeenCalledTimes(1);
+  expect(renditionHandlers.has('rendered')).toBe(true);
   renditionHandlers.get('relocated')?.({ atStart: false, atEnd: true, start: { cfi: 'end' } });
   const rendered = renditionHandlers.get('rendered')!;
   rendered(null, { contents: { document: contentDocument } });
