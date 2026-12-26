@@ -1,7 +1,7 @@
 import { router, useFocusEffect } from 'expo-router';
 import { useCallback, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { FlatList, RefreshControl, StyleSheet, useWindowDimensions } from 'react-native';
+import { BackHandler, FlatList, Platform, RefreshControl, StyleSheet, useWindowDimensions } from 'react-native';
 
 import { BookCard } from '@/components/library/library-cards';
 import { FilterAndSortModal } from '@/components/library/filter-and-sort-modal';
@@ -14,16 +14,20 @@ import {
   type DownloadNotice,
   type MetadataFilter,
 } from '@/components/library/library-screen';
-import { Button, Screen, useReadlerTheme } from '@/components/readler-ui';
+import { Button, confirmAction, Screen, useReadlerTheme } from '@/components/readler-ui';
 import { getDownload } from '@/data/repository';
 import { downloadIsReady, type ContentFormat, type LibraryItem, type ReadingStatus } from '@/domain/models';
 import { useNoticeTimeout } from '@/hooks/use-notice-timeout';
 import { startDownload } from '@/services/downloads';
+import { downloadAllBooksInFolder, removeAllDownloadsInFolder } from '@/services/download-folder';
 import { canLinkFolder, useApp } from '@/state/app-provider';
+import { handleLibraryBack } from '@/utils/library-navigation';
 import {
   libraryBreadcrumbs,
   libraryFolderContents,
+  libraryItemsInFolder,
   matchesLibraryItem,
+  parentLibraryLocation,
   sortLibraryItems,
   type LibraryLocation,
   type LibrarySort,
@@ -39,7 +43,9 @@ export default function LibraryScreen() {
     sources,
     loading,
     error,
+    coverLoadProgress,
     refresh,
+    loadDriveCovers,
     sync,
     importFiles,
     linkFolder,
@@ -57,16 +63,35 @@ export default function LibraryScreen() {
   const [filtersOpen, setFiltersOpen] = useState(false);
   const [openingId, setOpeningId] = useState<string | null>(null);
   const [downloadingIds, setDownloadingIds] = useState<string[]>([]);
+  const [bulkAction, setBulkAction] = useState<'download' | 'remove' | null>(null);
   const [downloadNotice, setDownloadNotice] = useState<DownloadNotice | null>(null);
   useNoticeTimeout(downloadNotice, setDownloadNotice);
   const opening = useRef(false);
   const pendingOpenId = useRef<string | null>(null);
   const activeLocation = location.sourceId && !sources.some((source) => source.id === location.sourceId) ? ROOT_LOCATION : location;
+  const driveSource = mode === 'drive' ? sources.find((source) => source.kind === 'drive') : undefined;
+  const folderBooks = driveSource ? libraryItemsInFolder(
+    items,
+    activeLocation.sourceId ?? driveSource.id,
+    activeLocation.path,
+  ) : [];
+  const folderHasBooks = folderBooks.length > 0;
+  const folderHasDownloads = folderBooks.some((book) => book.downloadStatus === 'ready' || Boolean(book.localUri));
 
   useFocusEffect(useCallback(() => {
-    void refresh().catch(() => undefined);
+    if (Platform.OS !== 'android') return;
+    const subscription = BackHandler.addEventListener('hardwareBackPress', () => handleLibraryBack(
+      Boolean(activeLocation.sourceId),
+      () => setLocation(parentLibraryLocation(activeLocation)),
+    ));
+    return () => subscription.remove();
+  }, [activeLocation]));
+
+  useFocusEffect(useCallback(() => {
+    if (mode === 'drive') void loadDriveCovers().catch(() => undefined);
+    else void refresh().catch(() => undefined);
     return () => { pendingOpenId.current = null; };
-  }, [refresh]));
+  }, [loadDriveCovers, mode, refresh]));
 
   const columns = width >= 1400 ? 6 : width >= 1000 ? 4 : width >= 700 ? 3 : 2;
   const contentWidth = Math.min(width, CONTENT_MAX_WIDTH);
@@ -123,6 +148,57 @@ export default function LibraryScreen() {
     resetFilters();
     setLocation(ROOT_LOCATION);
   };
+
+  const runFolderAction = async (
+    action: 'download' | 'remove',
+    workingMessage: string,
+    task: (sourceId: string, path: string) => Promise<void>,
+  ) => {
+    if (!driveSource || bulkAction) return;
+    setBulkAction(action);
+    setDownloadNotice({ message: workingMessage, loading: true });
+    try {
+      await task(activeLocation.sourceId ?? driveSource.id, activeLocation.path);
+    } catch (caught) {
+      setDownloadNotice({
+        message: t('downloadActionFailed', { message: caught instanceof Error ? caught.message : String(caught) }),
+        loading: false,
+        error: true,
+      });
+    } finally {
+      setBulkAction(null);
+    }
+  };
+
+  const downloadFolder = () => runFolderAction('download', t('downloadFolderWorking'), async (sourceId, path) => {
+    const result = await downloadAllBooksInFolder(
+      items,
+      sourceId,
+      path,
+      () => void refresh().catch(() => undefined),
+    );
+    await refresh().catch(() => undefined);
+    setDownloadNotice({
+      message: t('folderDownloadComplete', { ...result }),
+      loading: false,
+      error: result.failed > 0,
+    });
+  });
+
+  const removeFolderDownloads = () => runFolderAction('remove', t('removeFolderDownloadsWorking'), async (sourceId, path) => {
+    const result = await removeAllDownloadsInFolder(
+      items,
+      sourceId,
+      path,
+      () => void refresh().catch(() => undefined),
+    );
+    await refresh().catch(() => undefined);
+    setDownloadNotice({
+      message: t('folderDownloadsRemoved', { ...result }),
+      loading: false,
+      error: result.failed > 0,
+    });
+  });
 
   const open = useCallback(async (item: LibraryItem) => {
     if (opening.current) return;
@@ -235,6 +311,7 @@ export default function LibraryScreen() {
     advancedFilterCount={advancedFilterCount}
     error={error}
     mode={mode}
+    coverLoadProgress={coverLoadProgress}
     downloadNotice={downloadNotice}
     location={activeLocation}
     breadcrumbParts={breadcrumbParts}
@@ -243,6 +320,23 @@ export default function LibraryScreen() {
     visibleFolders={visibleFolders}
     sources={sources}
     folderWidth={folderWidth}
+    folderAction={driveSource ? {
+      disabled: bulkAction !== null || !folderHasBooks,
+      loading: bulkAction === 'download',
+      onPress: () => void downloadFolder(),
+    } : undefined}
+    removeFolderAction={driveSource ? {
+      disabled: bulkAction !== null || !folderHasDownloads,
+      loading: bulkAction === 'remove',
+      onPress: () => confirmAction(
+        t('removeFolderDownloadsTitle'),
+        t('removeFolderDownloadsHint'),
+        t('cancel'),
+        t('removeDownload'),
+        () => void removeFolderDownloads(),
+        true,
+      ),
+    } : undefined}
     onQueryChange={setQuery}
     onFormatChange={(value) => value === 'all' ? showAll() : setFormat(value)}
     onOpenFilters={() => setFiltersOpen(true)}

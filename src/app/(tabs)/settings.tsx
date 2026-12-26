@@ -1,12 +1,14 @@
 import { router } from 'expo-router';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Platform, ScrollView, StyleSheet, View } from 'react-native';
 
 import { AppText, Button, Card, Screen, confirmAction, useReadlerTheme } from '@/components/readler-ui';
 import type { LibraryMode } from '@/domain/models';
+import { getSetting, setSetting } from '@/data/repository';
 import { useNoticeTimeout } from '@/hooks/use-notice-timeout';
 import { signInToDrive, signOutDrive } from '@/services/drive';
+import { trimCoverCache } from '@/services/drive-cover';
 import { deleteAllSynchronizedData, deleteLocalAndSynchronizedData } from '@/services/sync';
 import { canLinkFolder, useApp } from '@/state/app-provider';
 
@@ -16,6 +18,11 @@ export default function SettingsScreen() {
   const { mode, sources, importFiles, linkFolder, changeLibraryMode, disconnectSource, sync, refresh, loading } = useApp();
   const [driveAction, setDriveAction] = useState<'reconnect' | 'signOut' | 'changeAccount' | 'deleteSync' | 'deleteAll' | 'revoke' | null>(null);
   const [driveNotice, setDriveNotice] = useState<{ error: boolean; message: string } | null>(null);
+  const [coverCacheLimit, setCoverCacheLimit] = useState(256);
+  useEffect(() => { void getSetting('coverCacheLimitMb').then((value) => {
+    const parsed = Number(value);
+    if ([64, 128, 256, 512].includes(parsed)) setCoverCacheLimit(parsed);
+  }).catch(() => undefined); }, []);
   useNoticeTimeout(driveNotice, setDriveNotice);
   const modeName = mode === 'drive' ? t('sourceDrive') : mode === 'local' ? t('sourceLocal') : t('modeUnconfigured');
   const modeHint = t(mode ? 'modeActive' : 'modePreview');
@@ -118,6 +125,21 @@ export default function SettingsScreen() {
           <Button disabled={loading} secondary onPress={() => void sync()}>{t('syncNow')}</Button>
         </View>
       </View>}
+
+      <View style={styles.section}>
+        <AppText title accessibilityRole="header">{t('coverCache')}</AppText>
+        <Card style={styles.driveCard}>
+          <AppText muted>{t('coverCacheHint')}</AppText>
+          <View style={styles.actions}>{[64, 128, 256, 512].map((limit) => <Button
+            key={limit}
+            secondary={coverCacheLimit !== limit}
+            onPress={() => {
+              setCoverCacheLimit(limit);
+              void setSetting('coverCacheLimitMb', String(limit)).then(() => trimCoverCache(limit)).catch(() => undefined);
+            }}
+          >{t('coverCacheOption', { value: limit })}</Button>)}</View>
+        </Card>
+      </View>
 
       {mode === 'drive' && sources.some((source) => source.kind === 'drive') && <View style={styles.section}>
         <AppText title accessibilityRole="header">Google Drive</AppText>

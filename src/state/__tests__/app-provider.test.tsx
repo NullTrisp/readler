@@ -1,8 +1,9 @@
 import React from 'react';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
+import { AppState, type AppStateStatus } from 'react-native';
 
 import { AppProvider, useApp } from '../app-provider';
-import { connectDriveFolder, scanDriveSource, signOutDrive } from '@/services/drive';
+import { connectDriveFolder, loadDriveCovers, scanDriveSource, signOutDrive } from '@/services/drive';
 import { syncReadingState } from '@/services/sync';
 import { getSetting, listLibrary, listSources, removeSource, setSetting, updateItemMetadata } from '@/data/repository';
 import { disconnectLocalSource, importLocalFiles, linkAndroidFolder, scanLocalSource } from '@/services/local-source';
@@ -16,7 +17,7 @@ jest.mock('@/data/repository', () => ({
   setSetting: jest.fn(), updateItemMetadata: jest.fn(),
 }));
 jest.mock('@/services/drive', () => ({
-  connectDriveFolder: jest.fn(), scanDriveSource: jest.fn(), signOutDrive: jest.fn(),
+  connectDriveFolder: jest.fn(), loadDriveCovers: jest.fn(), scanDriveSource: jest.fn(), signOutDrive: jest.fn(),
 }));
 jest.mock('@/services/downloads', () => ({ pauseDownload: jest.fn() }));
 jest.mock('@/services/local-source', () => ({
@@ -59,6 +60,26 @@ test('activates the connected Drive library even when the initial sync fails', a
   await act(async () => renderer.unmount());
 });
 
+test('exposes cover progress while the first Drive folder scan is running', async () => {
+  const source = { id: 'drive', kind: 'drive', name: 'Books', rootRef: 'folder', accountId: 'account', createdAt: '2026-01-01', lastScanAt: null };
+  let finishScan!: () => void;
+  (connectDriveFolder as jest.Mock).mockImplementation(async (_folder, _accountId, onProgress) => {
+    onProgress({ completed: 0, total: 4 });
+    await new Promise<void>((resolve) => { finishScan = resolve; });
+    return source;
+  });
+  let renderer!: ReactTestRenderer;
+  await act(async () => { renderer = create(<AppProvider><Consumer /></AppProvider>); });
+
+  let connecting!: Promise<void>;
+  await act(async () => { connecting = app.connectDrive({ id: 'folder', name: 'Books' }, 'account'); await Promise.resolve(); });
+
+  expect(app.coverLoadProgress).toEqual({ completed: 0, total: 4 });
+  await act(async () => { finishScan(); await connecting; });
+  expect(app.coverLoadProgress).toBeNull();
+  await act(async () => renderer.unmount());
+});
+
 test('activates local mode after a successful import and ignores a cancelled folder picker', async () => {
   (linkAndroidFolder as jest.Mock).mockResolvedValue(null);
   (importLocalFiles as jest.Mock).mockResolvedValue({ id: 'local', kind: 'web-import' });
@@ -84,7 +105,7 @@ test('keeps Drive and local sources isolated when switching modes and syncing', 
   expect(app.sources).toEqual([drive]);
   await act(async () => { expect(await app.importFiles()).toBe(false); await app.sync(); });
   expect(importLocalFiles).not.toHaveBeenCalled();
-  expect(scanDriveSource).toHaveBeenCalledWith(drive);
+  expect(scanDriveSource).toHaveBeenCalledWith(drive, expect.any(Function));
   expect(syncReadingState).toHaveBeenCalledWith(drive);
   await act(async () => { await app.changeLibraryMode('local'); });
   expect(app.sources).toEqual([local]);
@@ -93,6 +114,50 @@ test('keeps Drive and local sources isolated when switching modes and syncing', 
   expect(signOutDrive).not.toHaveBeenCalled();
   expect(removeSource).not.toHaveBeenCalled();
   expect(mockReplace).toHaveBeenCalledWith('/(tabs)');
+  await act(async () => renderer.unmount());
+});
+
+test('loads Drive covers for the active source without running a full sync', async () => {
+  const drive = { id: 'drive', kind: 'drive', rootRef: 'root', lastScanAt: '2026-01-01' };
+  (getSetting as jest.Mock).mockResolvedValue('drive');
+  (listSources as jest.Mock).mockResolvedValue([drive]);
+  let finishLoad!: () => void;
+  (loadDriveCovers as jest.Mock).mockImplementation(async (_source, onProgress) => {
+    onProgress({ completed: 1, total: 3 });
+    await new Promise<void>((resolve) => { finishLoad = resolve; });
+  });
+  let renderer!: ReactTestRenderer;
+  await act(async () => { renderer = create(<AppProvider><Consumer /></AppProvider>); });
+
+  let loading!: Promise<void>;
+  await act(async () => { loading = app.loadDriveCovers(); await Promise.resolve(); });
+
+  expect(loadDriveCovers).toHaveBeenCalledWith(drive, expect.any(Function));
+  expect(app.coverLoadProgress).toEqual({ completed: 1, total: 3 });
+  expect(scanDriveSource).not.toHaveBeenCalled();
+  expect(syncReadingState).not.toHaveBeenCalled();
+  await act(async () => { finishLoad(); await loading; });
+  expect(app.coverLoadProgress).toBeNull();
+  await act(async () => renderer.unmount());
+});
+
+test('shows cover progress while a manual Drive sync scans the source', async () => {
+  const drive = { id: 'drive', kind: 'drive', rootRef: 'root', lastScanAt: null };
+  (getSetting as jest.Mock).mockResolvedValue('drive');
+  (listSources as jest.Mock).mockResolvedValue([drive]);
+  let finishScan!: () => void;
+  (scanDriveSource as jest.Mock).mockImplementationOnce(async (_source, onProgress) => {
+    onProgress({ completed: 2, total: 5 });
+    await new Promise<void>((resolve) => { finishScan = resolve; });
+  });
+  let renderer!: ReactTestRenderer;
+  await act(async () => { renderer = create(<AppProvider><Consumer /></AppProvider>); });
+
+  let syncing!: Promise<void>;
+  await act(async () => { syncing = app.sync(); await Promise.resolve(); });
+  expect(app.coverLoadProgress).toEqual({ completed: 2, total: 5 });
+  await act(async () => { finishScan(); await syncing; });
+  expect(app.coverLoadProgress).toBeNull();
   await act(async () => renderer.unmount());
 });
 
@@ -173,7 +238,7 @@ test('replaces an existing Drive source before connecting another folder', async
   await act(async () => { renderer = create(<AppProvider><Consumer /></AppProvider>); });
   await act(async () => { await app.connectDrive({ id: 'new', name: 'Books' }, 'account'); });
   expect(removeSource).toHaveBeenCalledWith('old');
-  expect(connectDriveFolder).toHaveBeenCalledWith({ id: 'new', name: 'Books' }, 'account');
+  expect(connectDriveFolder).toHaveBeenCalledWith({ id: 'new', name: 'Books' }, 'account', expect.any(Function));
   expect(syncReadingState).toHaveBeenCalledWith(next);
   await act(async () => renderer.unmount());
 });
@@ -190,5 +255,65 @@ test('enriches metadata with the original file fingerprint', async () => {
   expect(extractBookMetadata).toHaveBeenCalledWith(local, 'file://book');
   expect(updateItemMetadata).toHaveBeenCalledWith('book', { title: 'Extracted', metadataExtracted: true, coverExtractionVersion: 1 },
     { providerKey: 'key', size: 12, modifiedAt: '2026-01-01' });
+  await act(async () => renderer.unmount());
+});
+
+test('resumes pending Drive cover loading when the app returns to the foreground', async () => {
+  const source = {
+    id: 'drive', kind: 'drive', name: 'Books', rootRef: 'folder', accountId: 'account',
+    createdAt: '2026-01-01', lastScanAt: new Date().toISOString(),
+  };
+  (getSetting as jest.Mock).mockResolvedValue('drive');
+  (listSources as jest.Mock).mockResolvedValue([source]);
+  let onStateChange: ((state: AppStateStatus) => void) | undefined;
+  const subscription = jest.spyOn(AppState, 'addEventListener').mockImplementation((_event, listener) => {
+    onStateChange = listener as (state: AppStateStatus) => void;
+    return { remove: jest.fn() };
+  });
+  let renderer!: ReactTestRenderer;
+  await act(async () => { renderer = create(<AppProvider><Consumer /></AppProvider>); });
+  await act(async () => {
+    onStateChange?.('active');
+    await new Promise<void>((resolve) => setImmediate(resolve));
+  });
+
+  expect(loadDriveCovers).toHaveBeenCalledTimes(1);
+  expect(scanDriveSource).not.toHaveBeenCalled();
+  subscription.mockRestore();
+  await act(async () => renderer.unmount());
+});
+
+test('shows cover progress during a stale Drive rescan on foreground return', async () => {
+  const source = {
+    id: 'drive', kind: 'drive', name: 'Books', rootRef: 'folder', accountId: 'account',
+    createdAt: '2026-01-01', lastScanAt: '2020-01-01T00:00:00.000Z',
+  };
+  (getSetting as jest.Mock).mockResolvedValue('drive');
+  (listSources as jest.Mock).mockResolvedValue([source]);
+  let onStateChange: ((state: AppStateStatus) => void) | undefined;
+  const subscription = jest.spyOn(AppState, 'addEventListener').mockImplementation((_event, listener) => {
+    onStateChange = listener as (state: AppStateStatus) => void;
+    return { remove: jest.fn() };
+  });
+  let finishScan!: () => void;
+  (scanDriveSource as jest.Mock).mockImplementationOnce(async (_drive, onProgress) => {
+    onProgress({ completed: 1, total: 4 });
+    await new Promise<void>((resolve) => { finishScan = resolve; });
+  });
+  let renderer!: ReactTestRenderer;
+  await act(async () => { renderer = create(<AppProvider><Consumer /></AppProvider>); });
+  await act(async () => {
+    onStateChange?.('active');
+    await new Promise<void>((resolve) => setImmediate(resolve));
+  });
+
+  expect(scanDriveSource).toHaveBeenCalledWith(source, expect.any(Function));
+  expect(app.coverLoadProgress).toEqual({ completed: 1, total: 4 });
+  await act(async () => {
+    finishScan();
+    await new Promise<void>((resolve) => setImmediate(resolve));
+  });
+  expect(app.coverLoadProgress).toBeNull();
+  subscription.mockRestore();
   await act(async () => renderer.unmount());
 });
