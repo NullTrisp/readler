@@ -5,12 +5,22 @@ const { load } = require('js-yaml');
 
 const workflow = require.resolve('../../.github/workflows/apk-preview.yml');
 const { jobs } = load(readFileSync(workflow, 'utf8'));
+const buildWorkflow = load(readFileSync(require.resolve('../../.github/workflows/build-android-apk.yml'), 'utf8'));
 const runPrepare = runInThisContext(`(async (github, context, core) => {
 ${jobs.prepare.steps[0].with.script}
 })`);
 const runPublish = runInThisContext(`(async (github, context, process) => {
 ${jobs.publish.steps[0].with.script}
 })`);
+
+test('preview builds locally while the release workflow keeps the cloud build default', () => {
+  expect(buildWorkflow.on.workflow_call.inputs['local-build'].default).toBe(false);
+  expect(jobs.build.with['local-build']).toBe(true);
+  const buildCommand = buildWorkflow.jobs.build.steps.find(({ name }) => name === 'Build APK locally with EAS Build').run;
+  expect(buildCommand).toContain('--local');
+  expect(buildCommand).toContain('--output readler.apk');
+  expect(buildWorkflow.jobs.build.steps.find(({ name }) => name === 'Build APK on EAS').if).toBe('${{ !inputs.local-build }}');
+});
 
 const repo = { owner: 'NullTrisp', repo: 'readler' };
 const artifactName = 'readler-preview-pr-42';

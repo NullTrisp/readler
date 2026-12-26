@@ -15,6 +15,9 @@ on:
       retention-days:
         type: number
         default: 0
+      local-build:
+        type: boolean
+        default: false
     outputs:
       artifact-id:
         value: ${{ jobs.build.outputs.artifact-id }}
@@ -49,7 +52,33 @@ jobs:
 
       - run: npm ci
 
+      - name: Set up Java for local Android build
+        if: inputs.local-build
+        uses: actions/setup-java@dded0888837ed1f317902acf8a20df0ad188d165 # v5.0.0
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Set up Android SDK for local build
+        if: inputs.local-build
+        uses: android-actions/setup-android@v3
+
+      - name: Build APK locally with EAS Build
+        if: inputs.local-build
+        env:
+          EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
+          EAS_PROFILE: ${{ inputs.profile }}
+        run: |
+          if [[ -z "$EXPO_TOKEN" ]]; then
+            echo '::error::Configure the EXPO_TOKEN repository secret to access the existing Android signing credentials.'
+            exit 1
+          fi
+          npx --yes eas-cli@28.3.1 build --platform android --profile "$EAS_PROFILE" \
+            --local --non-interactive --output readler.apk
+          unzip -tq readler.apk
+
       - name: Build APK on EAS
+        if: ${{ !inputs.local-build }}
         env:
           EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
           EAS_PROFILE: ${{ inputs.profile }}
@@ -62,6 +91,7 @@ jobs:
             --non-interactive --wait --json > "$RUNNER_TEMP/eas-build.json"
 
       - name: Download the APK
+        if: ${{ !inputs.local-build }}
         run: |
           apk_url=$(jq -er '.[] | select(.status == "FINISHED") | .artifacts | .applicationArchiveUrl // .buildUrl' "$RUNNER_TEMP/eas-build.json")
           curl --fail --silent --show-error --location --retry 3 --proto '=https' \
