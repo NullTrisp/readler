@@ -41,10 +41,12 @@ export const EpubReader = forwardRef<ReaderHandle, ReaderProps>(function EpubRea
       });
       const attachedDocuments = new WeakSet<Document>();
       loadedRendition.on('rendered', (_section: unknown, view: { contents: { document: Document } }) => {
-        const contentDocument = view.contents.document;
-        if (attachedDocuments.has(contentDocument)) return;
-        attachedDocuments.add(contentDocument);
-        watchEpubForwardSwipe(contentDocument, () => boundary.current.atEnd, () => nextPageBoundary.current?.());
+        attachEpubRenderedDocumentSwipe(
+          view,
+          attachedDocuments,
+          () => boundary.current.atEnd,
+          () => nextPageBoundary.current?.(),
+        );
       });
       loadedRendition.on('click', onToggleControls);
       await loadedRendition.display(initialLocator?.kind === 'epubCfi' ? initialLocator.cfi : undefined);
@@ -103,6 +105,19 @@ export function watchEpubForwardSwipe(document: Document, isAtEnd: () => boolean
     document.removeEventListener('touchstart', onTouchStart);
     document.removeEventListener('touchend', onTouchEnd);
   };
+}
+
+export function attachEpubRenderedDocumentSwipe(
+  view: { contents: { document: Document } },
+  attachedDocuments: WeakSet<Document>,
+  isAtEnd: () => boolean,
+  onForwardSwipe: () => void,
+) {
+  const contentDocument = view.contents.document;
+  if (attachedDocuments.has(contentDocument)) return false;
+  attachedDocuments.add(contentDocument);
+  watchEpubForwardSwipe(contentDocument, isAtEnd, onForwardSwipe);
+  return true;
 }
 
 const styles = StyleSheet.create({
