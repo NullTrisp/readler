@@ -65,6 +65,26 @@ it('opens the next CBZ book on a forward swipe past the last web page', () => {
   expect(onToggleControls).not.toHaveBeenCalled();
 });
 
+it('moves between web CBZ pages and keeps taps available', () => {
+  prepareState([['one.jpg', 'two.jpg'], 0, 1, null]);
+  const onLocation = jest.fn();
+  const onToggleControls = jest.fn();
+  const tree = cbzRender({
+    uri: 'book.cbz', initialLocator: null, itemId: 'one', rtl: false,
+    onLocation, onToggleControls,
+  }, { current: null });
+
+  tree.props.onTouchStart({ nativeEvent: { touches: [{ pageX: 120 }] } });
+  tree.props.onTouchEnd({ nativeEvent: { changedTouches: [{ pageX: 50 }] } });
+  tree.props.onPress();
+  tree.props.onTouchStart({ nativeEvent: { touches: [{ pageX: 100 }] } });
+  tree.props.onTouchEnd({ nativeEvent: { changedTouches: [{ pageX: 90 }] } });
+  tree.props.onPress();
+
+  expect(onLocation).toHaveBeenCalledWith({ kind: 'page', index: 2, total: 2 }, 1);
+  expect(onToggleControls).toHaveBeenCalledTimes(1);
+});
+
 it('opens the next PDF book on an upward swipe past the last web page', () => {
   prepareState([4, 4, false, null]);
   const onNextPageBoundary = jest.fn();
@@ -80,6 +100,20 @@ it('opens the next PDF book on an upward swipe past the last web page', () => {
 
   expect(onNextPageBoundary).toHaveBeenCalledTimes(1);
   expect(onToggleControls).not.toHaveBeenCalled();
+});
+
+it('does not open the next PDF book before its last web page', () => {
+  prepareState([2, 4, false, null]);
+  const onNextPageBoundary = jest.fn();
+  const tree = pdfRender({
+    uri: 'book.pdf', initialLocator: null,
+    onLocation: jest.fn(), onToggleControls: jest.fn(), onNextPageBoundary,
+  }, { current: null });
+
+  tree.props.onTouchStart({ nativeEvent: { touches: [{ pageX: 100, pageY: 220 }] } });
+  tree.props.onTouchEnd({ nativeEvent: { changedTouches: [{ pageX: 100, pageY: 140 }] } });
+
+  expect(onNextPageBoundary).not.toHaveBeenCalled();
 });
 
 it('opens the next EPUB book only for a forward horizontal swipe at the end', () => {
