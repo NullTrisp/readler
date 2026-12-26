@@ -1,5 +1,6 @@
 import React from 'react';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
+import { AppState, type AppStateStatus } from 'react-native';
 
 import { AppProvider, useApp } from '../app-provider';
 import { connectDriveFolder, loadDriveCovers, scanDriveSource, signOutDrive } from '@/services/drive';
@@ -234,5 +235,30 @@ test('enriches metadata with the original file fingerprint', async () => {
   expect(extractBookMetadata).toHaveBeenCalledWith(local, 'file://book');
   expect(updateItemMetadata).toHaveBeenCalledWith('book', { title: 'Extracted', metadataExtracted: true, coverExtractionVersion: 1 },
     { providerKey: 'key', size: 12, modifiedAt: '2026-01-01' });
+  await act(async () => renderer.unmount());
+});
+
+test('resumes pending Drive cover loading when the app returns to the foreground', async () => {
+  const source = {
+    id: 'drive', kind: 'drive', name: 'Books', rootRef: 'folder', accountId: 'account',
+    createdAt: '2026-01-01', lastScanAt: new Date().toISOString(),
+  };
+  (getSetting as jest.Mock).mockResolvedValue('drive');
+  (listSources as jest.Mock).mockResolvedValue([source]);
+  let onStateChange: ((state: AppStateStatus) => void) | undefined;
+  const subscription = jest.spyOn(AppState, 'addEventListener').mockImplementation((_event, listener) => {
+    onStateChange = listener as (state: AppStateStatus) => void;
+    return { remove: jest.fn() };
+  });
+  let renderer!: ReactTestRenderer;
+  await act(async () => { renderer = create(<AppProvider><Consumer /></AppProvider>); });
+  await act(async () => {
+    onStateChange?.('active');
+    await new Promise<void>((resolve) => setImmediate(resolve));
+  });
+
+  expect(loadDriveCovers).toHaveBeenCalledTimes(1);
+  expect(scanDriveSource).not.toHaveBeenCalled();
+  subscription.mockRestore();
   await act(async () => renderer.unmount());
 });

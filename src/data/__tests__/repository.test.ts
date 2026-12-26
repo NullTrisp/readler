@@ -74,6 +74,18 @@ describe('library item scans', () => {
     expect(args[20]).toBe('file://cover.jpg');
   });
 
+  it('preserves a cached Drive cover when an unchanged scan returns a provisional thumbnail', async () => {
+    database.getFirstAsync.mockResolvedValue({ ...existing, cover_extraction_version: 0 });
+
+    await replaceSourceItems({ ...source, kind: 'drive' }, [{
+      ...scanItem, coverUri: 'https://drive.example/thumbnail', localUri: null,
+    }]);
+
+    const [, ...args] = libraryUpsert();
+    expect(args[15]).toBe(0);
+    expect(args[20]).toBe('file://cover.jpg');
+  });
+
   it('resets extracted metadata and stale cover when size or modifiedAt changes', async () => {
     database.getFirstAsync.mockResolvedValue(existing);
 

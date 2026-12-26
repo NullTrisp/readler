@@ -199,12 +199,13 @@ export function AppProvider({ children }: PropsWithChildren) {
       const isStale = !drive.lastScanAt || Date.now() - Date.parse(drive.lastScanAt) > 15 * 60 * 1000;
       void (async () => {
         if (isStale) await scanDriveSource(drive);
+        else await loadDriveCovers();
         await syncReadingState(drive);
         await Promise.all([refresh(), refreshSources()]);
       })().catch(() => undefined);
     });
     return () => subscription.remove();
-  }, [refresh, refreshSources, sources]);
+  }, [loadDriveCovers, refresh, refreshSources, sources]);
 
   const changeLibraryMode = useCallback(
     (nextMode: LibraryMode) => run(async () => {

@@ -131,6 +131,8 @@ export async function replaceSourceItems(source: ContentSourceRecord, items: Sca
       const incomingCoverVersion = Math.max(0, Math.floor(item.coverExtractionVersion ?? 0));
       const existingCoverVersion = existing?.cover_extraction_version ?? 0;
       const preserveExtractedCover = contentUnchanged && existingCoverVersion > incomingCoverVersion;
+      const preserveCachedCover = contentUnchanged && existing?.cover_uri?.startsWith('file://')
+        && !item.coverUri?.startsWith('file://');
       const title = preserveMetadata
         ? existing!.title
         : item.title?.trim() || item.name.replace(/\.[^.]+$/, '');
@@ -144,7 +146,7 @@ export async function replaceSourceItems(source: ContentSourceRecord, items: Sca
       const pageCount = preserveMetadata ? existing!.page_count : item.pageCount ?? null;
       const metadataExtracted = incomingMetadata || preserveMetadata;
       const coverExtractionVersion = preserveExtractedCover ? existingCoverVersion : incomingCoverVersion;
-      const coverUri = preserveExtractedCover
+      const coverUri = preserveExtractedCover || preserveCachedCover
         ? existing?.cover_uri ?? null
         : contentUnchanged
           ? item.coverUri ?? existing?.cover_uri ?? null
