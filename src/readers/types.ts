@@ -11,5 +11,6 @@ export interface ReaderProps {
   initialLocator: ReadingLocator | null;
   onLocation(locator: ReadingLocator, progress: number): void;
   onToggleControls(): void;
+  onNextPageBoundary?(): void;
   onMetadata?(metadata: Partial<BookMetadata> & { coverUri?: string | null }): void;
 }

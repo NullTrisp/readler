@@ -1,5 +1,5 @@
 import { Image } from 'expo-image';
-import { forwardRef, useEffect, useImperativeHandle, useMemo, useState } from 'react';
+import { forwardRef, useEffect, useImperativeHandle, useMemo, useRef, useState } from 'react';
 import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { parseComicInfo } from '@/utils/comic-info';
@@ -13,13 +13,15 @@ const MAX_UNCOMPRESSED = 2 * 1024 * 1024 * 1024;
 interface CbzProps extends ReaderProps { itemId: string; rtl: boolean; }
 
 export const CbzReader = forwardRef<ReaderHandle, CbzProps>(function CbzReader(
-  { uri, initialLocator, rtl, onLocation, onToggleControls, onMetadata },
+  { uri, initialLocator, rtl, onLocation, onToggleControls, onNextPageBoundary, onMetadata },
   ref,
 ) {
   const [naturalPages, setNaturalPages] = useState<string[]>([]);
   const [index, setIndex] = useState(initialLocator?.kind === 'page' ? Math.max(0, initialLocator.index - 1) : 0);
   const [zoom, setZoom] = useState(1);
   const [error, setError] = useState<string | null>(null);
+  const touchStartX = useRef<number | null>(null);
+  const touchWasSwipe = useRef(false);
   const pages = useMemo(() => rtl ? [...naturalPages].reverse() : naturalPages, [naturalPages, rtl]);
 
   useEffect(() => {
@@ -76,7 +78,29 @@ export const CbzReader = forwardRef<ReaderHandle, CbzProps>(function CbzReader(
 
   if (error) return <View style={styles.center}><Text style={styles.error}>{error}</Text></View>;
   if (!pages.length) return <View style={styles.center}><ActivityIndicator color="#81C784" /></View>;
-  return <Pressable style={styles.page} onPress={onToggleControls} onLongPress={() => setZoom((value) => value >= 3 ? 1 : value + 0.5)}>
+  return <Pressable style={styles.page}
+    onPress={() => {
+      if (touchWasSwipe.current) { touchWasSwipe.current = false; return; }
+      onToggleControls();
+    }}
+    onTouchStart={(event) => {
+      touchStartX.current = event.nativeEvent.touches[0]?.pageX ?? null;
+      touchWasSwipe.current = false;
+    }}
+    onTouchEnd={(event) => {
+      const start = touchStartX.current;
+      const end = event.nativeEvent.changedTouches[0]?.pageX;
+      touchStartX.current = null;
+      if (start === null || end === undefined) return;
+      const delta = end - start;
+      if (Math.abs(delta) < 48) return;
+      touchWasSwipe.current = true;
+      const next = index + (delta < 0 ? 1 : -1);
+      if (next >= 0 && next < pages.length) move(next);
+      else if (delta < 0) onNextPageBoundary?.();
+      setTimeout(() => { touchWasSwipe.current = false; }, 0);
+    }}
+    onLongPress={() => setZoom((value) => value >= 3 ? 1 : value + 0.5)}>
     <Image source={{ uri: pages[index] }} style={[styles.image, { transform: [{ scale: zoom }] }]} contentFit="contain" />
   </Pressable>;
 });

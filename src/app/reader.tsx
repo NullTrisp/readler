@@ -168,6 +168,10 @@ export default function ReaderScreen() {
     if (moved !== false) return;
     const target = adjacentLibraryItem(items, item.id, direction);
     if (!target) return;
+    if (direction > 0) {
+      void openAdjacentBook(target);
+      return;
+    }
     confirmAction(
       t(direction < 0 ? 'openPreviousBookTitle' : 'openNextBookTitle'),
       t(target.sourceKind === 'drive' && !target.localUri ? 'openAdjacentBookDownloadHint' : 'openAdjacentBookHint', { title: target.title }),
@@ -176,6 +180,8 @@ export default function ReaderScreen() {
       () => void openAdjacentBook(target),
     );
   }, [item, items, openAdjacentBook, openingBook, t]);
+
+  const onNextPageBoundary = useCallback(() => movePage(1), [movePage]);
 
   useEffect(() => {
     if (Platform.OS !== 'web') return;
@@ -211,6 +217,7 @@ export default function ReaderScreen() {
     initialLocator: locator,
     onLocation,
     onToggleControls: toggleControls,
+    onNextPageBoundary,
     onMetadata,
   };
   return <View style={styles.container}><StatusBar hidden={!controls} style="light" />
