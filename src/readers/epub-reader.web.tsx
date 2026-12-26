@@ -44,21 +44,7 @@ export const EpubReader = forwardRef<ReaderHandle, ReaderProps>(function EpubRea
         const contentDocument = view.contents.document;
         if (attachedDocuments.has(contentDocument)) return;
         attachedDocuments.add(contentDocument);
-        let touchStart: { x: number; y: number } | null = null;
-        const onTouchStart = (event: TouchEvent) => {
-          const touch = event.changedTouches[0];
-          touchStart = touch ? { x: touch.screenX, y: touch.screenY } : null;
-        };
-        const onTouchEnd = (event: TouchEvent) => {
-          const touch = event.changedTouches[0];
-          if (touchStart && touch && touchStart.x - touch.screenX > 48 &&
-            Math.abs(touchStart.x - touch.screenX) > Math.abs(touchStart.y - touch.screenY) && boundary.current.atEnd) {
-            nextPageBoundary.current?.();
-          }
-          touchStart = null;
-        };
-        contentDocument.addEventListener('touchstart', onTouchStart, { passive: true });
-        contentDocument.addEventListener('touchend', onTouchEnd, { passive: true });
+        watchEpubForwardSwipe(contentDocument, () => boundary.current.atEnd, () => nextPageBoundary.current?.());
       });
       loadedRendition.on('click', onToggleControls);
       await loadedRendition.display(initialLocator?.kind === 'epubCfi' ? initialLocator.cfi : undefined);
@@ -96,6 +82,28 @@ export const EpubReader = forwardRef<ReaderHandle, ReaderProps>(function EpubRea
     {error ? <View style={styles.overlay}><Text style={styles.error}>{error}</Text></View> : null}
   </View>;
 });
+
+export function watchEpubForwardSwipe(document: Document, isAtEnd: () => boolean, onForwardSwipe: () => void) {
+  let touchStart: { x: number; y: number } | null = null;
+  const onTouchStart = (event: TouchEvent) => {
+    const touch = event.changedTouches[0];
+    touchStart = touch ? { x: touch.screenX, y: touch.screenY } : null;
+  };
+  const onTouchEnd = (event: TouchEvent) => {
+    const touch = event.changedTouches[0];
+    if (touchStart && touch && touchStart.x - touch.screenX > 48 &&
+      Math.abs(touchStart.x - touch.screenX) > Math.abs(touchStart.y - touch.screenY) && isAtEnd()) {
+      onForwardSwipe();
+    }
+    touchStart = null;
+  };
+  document.addEventListener('touchstart', onTouchStart, { passive: true });
+  document.addEventListener('touchend', onTouchEnd, { passive: true });
+  return () => {
+    document.removeEventListener('touchstart', onTouchStart);
+    document.removeEventListener('touchend', onTouchEnd);
+  };
+}
 
 const styles = StyleSheet.create({
   container: { flex: 1, position: 'relative' },
