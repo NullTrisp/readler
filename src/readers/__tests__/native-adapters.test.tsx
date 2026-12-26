@@ -79,7 +79,7 @@ it('restores PDF pages, clamps seeks, reports progress, and stops at boundaries'
   const pdf = renderer.root.findByType(component('pdf'));
   expect(pdf.props.page).toBe(2);
   expect(pdf.props.horizontal).toBe(true);
-  expect(pdf.props.enablePaging).toBe(true);
+  expect(pdf.props.enablePaging).toBe(false);
   expect(ref.current!.next()).toBe(true);
   expect(setPage).not.toHaveBeenCalled();
   await act(async () => { pdf.props.onLoadComplete(4); pdf.props.onPageChanged(2, 4); });

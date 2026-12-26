@@ -42,7 +42,7 @@ export const PdfReader = forwardRef<ReaderHandle, ReaderProps>(function PdfReade
       onToggleControls();
     }}>
     <Pdf ref={pdf} source={{ uri }} page={current.current} trustAllCerts={false} style={styles.pdf}
-      enableDoubleTapZoom horizontal enablePaging spacing={8}
+      enableDoubleTapZoom horizontal enablePaging={false} spacing={8}
       onLoadComplete={(pages) => { ready.current = true; total.current = pages; onMetadata?.({ pageCount: pages }); }}
       onPageChanged={(page, pages) => { current.current = page; total.current = pages; onLocation({ kind: 'page', index: page, total: pages }, page / pages); }} />
   </View>;
