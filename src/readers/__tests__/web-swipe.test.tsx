@@ -91,6 +91,7 @@ it('opens the next PDF book on an upward swipe past the last web page', () => {
   const onToggleControls = jest.fn();
   const tree = pdfRender({
     uri: 'book.pdf', initialLocator: null,
+    rtl: false,
     onLocation: jest.fn(), onToggleControls, onNextPageBoundary,
   }, { current: null });
 
@@ -107,6 +108,7 @@ it('does not open the next PDF book before its last web page', () => {
   const onNextPageBoundary = jest.fn();
   const tree = pdfRender({
     uri: 'book.pdf', initialLocator: null,
+    rtl: false,
     onLocation: jest.fn(), onToggleControls: jest.fn(), onNextPageBoundary,
   }, { current: null });
 
