@@ -105,7 +105,7 @@ export default function ReaderScreen() {
   }, [persist, sources]);
 
   const onLocation = useCallback((nextLocator: ReadingLocator, nextPercent: number) => {
-    if ((item?.format === 'cbz' || item?.format === 'pdf') && latest.current.locator && nextPercent !== latest.current.percent) {
+    if (latest.current.locator && nextPercent !== latest.current.percent) {
       pageOffset.set(nextPercent > latest.current.percent ? 24 : -24);
       pageOffset.set(withTiming(0, {
         duration: reduceMotion ? 0 : 180,
@@ -116,7 +116,7 @@ export default function ReaderScreen() {
     setBookmarked(bookmarkKeys.current.has(JSON.stringify(nextLocator)));
     if (timer.current) clearTimeout(timer.current);
     timer.current = setTimeout(() => void persist(), 800);
-  }, [item?.format, pageOffset, persist, reduceMotion]);
+  }, [pageOffset, persist, reduceMotion]);
 
   const bookmark = async () => {
     const currentLocator = latest.current.locator;

@@ -147,13 +147,13 @@ it('uses the shared page transition for PDF page changes', async () => {
   expect(mockSharedAssignments).toHaveLength(2);
 });
 
-it('does not animate EPUB page changes', async () => {
+it('uses the shared page transition for EPUB page changes', async () => {
   const epubBook = { ...book, format: 'epub' };
   (useApp as jest.Mock).mockReturnValue({ mode: 'local', ready: true, items: [epubBook], sources: [], refresh });
   (getLibraryItem as jest.Mock).mockResolvedValue(epubBook);
   await mount();
   await act(async () => { renderer.root.findByType('epub-reader' as unknown as React.ElementType).props.onLocation({ kind: 'page', index: 4, total: 10 }, 0.4); });
-  expect(mockSharedAssignments).toEqual([]);
+  expect(mockSharedAssignments.slice(-2)).toEqual([24, 0]);
 });
 
 it('shows a recovery screen when the file is unavailable', async () => {
