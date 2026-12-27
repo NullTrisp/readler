@@ -230,6 +230,7 @@ export default function ReaderScreen() {
       {item.format === 'cbz' ? <CbzReader ref={reader} {...common} itemId={item.id} /> : item.format === 'epub' ? <EpubReader ref={reader} {...common} /> : <PdfReader ref={reader} {...common} />}
     </Animated.View>
     {controls && <SafeAreaView style={[StyleSheet.absoluteFill, styles.chrome]}>
+      {optionsOpen ? <Pressable accessibilityRole="button" accessibilityLabel={t('closeBookOptions')} onPress={() => setOptionsOpen(false)} style={styles.optionsBackdrop} /> : null}
       <View style={styles.top}><ReaderControl accessibilityRole="button" accessibilityLabel={t('back')} onPress={leaveReader} style={styles.circle}>
         <SymbolView name={{ ios: 'chevron.left', android: 'arrow_back', web: 'arrow_back' }} size={22} tintColor="#fff" />
       </ReaderControl><AppText style={styles.readerTitle} numberOfLines={1}>{item.title}</AppText><ReaderControl
@@ -310,13 +311,14 @@ const styles = StyleSheet.create({
   errorBody: { color: '#C5D0C6', maxWidth: 520, textAlign: 'center' },
   errorAction: { minWidth: 160, minHeight: 46, borderRadius: 14, alignItems: 'center', justifyContent: 'center', backgroundColor: palette.green800, paddingHorizontal: 18 },
   chrome: { padding: 10, pointerEvents: 'box-none' },
-  top: { width: '100%', maxWidth: 960, alignSelf: 'center', padding: 8, borderRadius: 18, flexDirection: 'row', alignItems: 'center', gap: 10, backgroundColor: 'rgba(8,11,18,0.92)' },
+  top: { width: '100%', maxWidth: 960, alignSelf: 'center', padding: 8, borderRadius: 18, flexDirection: 'row', alignItems: 'center', gap: 10, backgroundColor: 'rgba(8,11,18,0.92)', zIndex: 2 },
   readerTitle: { color: '#fff', flex: 1, fontWeight: '700' },
   circle: { width: 44, height: 44, borderRadius: 22, alignItems: 'center', justifyContent: 'center', backgroundColor: '#252b38' },
+  optionsBackdrop: { position: 'absolute', inset: 0, zIndex: 1, backgroundColor: 'transparent' },
   optionsAnchor: { position: 'relative', zIndex: 2 },
   optionsMenu: { position: 'absolute', top: 50, right: 0, minWidth: 190, padding: 6, borderRadius: 14, backgroundColor: '#252b38', borderWidth: 1, borderColor: '#59616f' },
   directionOption: { minHeight: 44, borderRadius: 10, justifyContent: 'center', paddingHorizontal: 12 },
-  bottom: { width: '100%', maxWidth: 960, alignSelf: 'center', marginTop: 'auto', padding: 12, gap: 6, borderRadius: 18, backgroundColor: 'rgba(8,11,18,0.94)' },
+  bottom: { width: '100%', maxWidth: 960, alignSelf: 'center', marginTop: 'auto', padding: 12, gap: 6, borderRadius: 18, backgroundColor: 'rgba(8,11,18,0.94)', zIndex: 2 },
   progressRow: { flexDirection: 'row', alignItems: 'center', gap: 10 },
   progressHitArea: { flex: 1, minHeight: 44, justifyContent: 'center' },
   progressTrack: { height: 7, backgroundColor: '#37453B', borderRadius: 999, overflow: 'hidden' },

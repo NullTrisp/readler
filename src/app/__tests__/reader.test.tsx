@@ -124,6 +124,15 @@ it.each(['cbz', 'epub', 'pdf'] as const)('passes per-file reading direction to t
   expect(renderer.root.findByType(readerType as unknown as React.ElementType).props.rtl).toBe(false);
 });
 
+it('closes the book options menu when tapping outside it', async () => {
+  await mount();
+  await act(async () => { control('bookOptions').props.onPress(); });
+  expect(control('bookOptions').props.accessibilityState.expanded).toBe(true);
+  await act(async () => { control('closeBookOptions').props.onPress(); });
+  expect(control('bookOptions').props.accessibilityState.expanded).toBe(false);
+  expect(renderer.root.findAllByType('pressable' as unknown as React.ElementType).some((entry) => entry.props.accessibilityLabel === 'ltr')).toBe(false);
+});
+
 it('seeks with accessibility actions and moves pages', async () => {
   await mount();
   await act(async () => { control('positionSlider').props.onAccessibilityAction({ nativeEvent: { actionName: 'increment' } }); });
