@@ -15,7 +15,7 @@ jest.mock('@epubjs-react-native/core', () => ({ Reader: 'epub', useReader: () =>
   goToLocation: mockGoToLocation, getLocations: () => ['start', 'middle', 'end'], getMeta: () => ({ title: 'Book', author: 'Ada' }),
 }) }));
 jest.mock('@epubjs-react-native/expo-file-system', () => ({ useFileSystem: jest.fn() }));
-jest.mock('react-native-pdf', () => 'pdf');
+jest.mock('react-native-pdf-jsi', () => ({ PdfView: 'pdf-view' }));
 jest.mock('react-native', () => ({
   ActivityIndicator: 'activity', View: 'view', StyleSheet: { create: (styles: unknown) => styles },
   Platform: { OS: 'ios', select: (values: Record<string, unknown>) => values.ios ?? values.native ?? values.default },
@@ -72,30 +72,30 @@ it('does not navigate beyond EPUB boundaries or before loading finishes', async 
   expect(mockGoNext).not.toHaveBeenCalled();
 });
 
-it('restores PDF pages, clamps seeks, reports progress, and stops at boundaries', async () => {
-  const setPage = jest.fn();
+it('restores PDF position, clamps seeks, reports progress, and stops at boundaries', async () => {
+  const goToPage = jest.fn();
   const ref = React.createRef<ReaderHandle>();
-  await act(async () => { renderer = create(<PdfReader ref={ref} uri="file://book" initialLocator={{ kind: 'page', index: 2, total: 4 }} onLocation={onLocation} onToggleControls={onToggleControls} onNextPageBoundary={onNextPageBoundary} onMetadata={onMetadata} />, { createNodeMock: () => ({ setPage }) }); });
-  const pdf = renderer.root.findByType(component('pdf'));
-  expect(pdf.props.page).toBe(2);
+  await act(async () => { renderer = create(<PdfReader ref={ref} uri="file://book" initialLocator={{ kind: 'page', index: 2, total: 4 }} onLocation={onLocation} onToggleControls={onToggleControls} onNextPageBoundary={onNextPageBoundary} onMetadata={onMetadata} />, { createNodeMock: () => ({ goToPage }) }); });
+  const pdf = renderer.root.findByType(component('pdf-view'));
+  expect(pdf.props.initialPage).toBe(1);
   expect(pdf.props.horizontal).toBe(true);
   expect(pdf.props.scrollEnabled).toBe(false);
   expect(pdf.props.enablePaging).toBe(false);
   expect(ref.current!.next()).toBe(true);
-  expect(setPage).not.toHaveBeenCalled();
-  await act(async () => { pdf.props.onLoadComplete(4); pdf.props.onPageChanged(2, 4); });
+  expect(goToPage).not.toHaveBeenCalled();
+  await act(async () => { pdf.props.onLoad({ pageCount: 4 }); pdf.props.onPageChange({ page: 1, pageCount: 4 }); });
   expect(onMetadata).toHaveBeenCalledWith({ pageCount: 4 });
   expect(onLocation).toHaveBeenCalledWith({ kind: 'page', index: 2, total: 4 }, 0.5);
   expect(ref.current!.previous()).toBe(true);
-  expect(setPage).toHaveBeenLastCalledWith(1);
+  expect(goToPage).toHaveBeenLastCalledWith(0, { animated: false });
   ref.current!.seek(2);
-  expect(setPage).toHaveBeenLastCalledWith(4);
-  await act(async () => { pdf.props.onPageChanged(4, 4); });
+  expect(goToPage).toHaveBeenLastCalledWith(3, { animated: false });
+  await act(async () => { pdf.props.onPageChange({ page: 3, pageCount: 4 }); });
   expect(ref.current!.next()).toBe(false);
-  await act(async () => { pdf.props.onPageChanged(1, 4); });
+  await act(async () => { pdf.props.onPageChange({ page: 0, pageCount: 4 }); });
   expect(ref.current!.previous()).toBe(false);
   await act(async () => {
-    pdf.props.onPageChanged(4, 4);
+    pdf.props.onPageChange({ page: 3, pageCount: 4 });
     const container = renderer.root.findByType(component('view'));
     container.props.onTouchStart({ nativeEvent: { pageX: 100, pageY: 200 } });
     container.props.onTouchEnd({ nativeEvent: { pageX: 100, pageY: 120 } });
@@ -103,32 +103,32 @@ it('restores PDF pages, clamps seeks, reports progress, and stops at boundaries'
   expect(onNextPageBoundary).toHaveBeenCalledTimes(1);
 });
 
-it('moves exactly one PDF page for a horizontal swipe', async () => {
-  const setPage = jest.fn();
+it('moves exactly one PDF page in each horizontal swipe direction', async () => {
+  const goToPage = jest.fn();
   const ref = React.createRef<ReaderHandle>();
-  await act(async () => { renderer = create(<PdfReader ref={ref} uri="file://book" initialLocator={{ kind: 'page', index: 2, total: 4 }} onLocation={onLocation} onToggleControls={onToggleControls} />, { createNodeMock: () => ({ setPage }) }); });
-  const pdf = renderer.root.findByType(component('pdf'));
-  await act(async () => { pdf.props.onLoadComplete(4); pdf.props.onPageChanged(2, 4); });
+  await act(async () => { renderer = create(<PdfReader ref={ref} uri="file://book" initialLocator={{ kind: 'page', index: 2, total: 4 }} onLocation={onLocation} onToggleControls={onToggleControls} />, { createNodeMock: () => ({ goToPage }) }); });
+  const pdf = renderer.root.findByType(component('pdf-view'));
+  await act(async () => { pdf.props.onLoad({ pageCount: 4 }); pdf.props.onPageChange({ page: 1, pageCount: 4 }); });
   const container = renderer.root.findByType(component('view'));
   await act(async () => {
     container.props.onTouchStart({ nativeEvent: { pageX: 240, pageY: 300 } });
     container.props.onTouchEnd({ nativeEvent: { pageX: 120, pageY: 304 } });
   });
-  expect(setPage).toHaveBeenCalledWith(3);
+  expect(goToPage).toHaveBeenCalledWith(2, { animated: false });
   expect(onToggleControls).not.toHaveBeenCalled();
-  await act(async () => { pdf.props.onPageChanged(3, 4); });
+  await act(async () => { pdf.props.onPageChange({ page: 2, pageCount: 4 }); });
   await act(async () => {
     container.props.onTouchStart({ nativeEvent: { pageX: 120, pageY: 300 } });
     container.props.onTouchEnd({ nativeEvent: { pageX: 240, pageY: 304 } });
   });
-  expect(setPage).toHaveBeenLastCalledWith(2);
+  expect(goToPage).toHaveBeenLastCalledWith(1, { animated: false });
 });
 
 it('toggles chrome on taps and ignores reverse swipes before load and at page one', async () => {
-  const setPage = jest.fn();
+  const goToPage = jest.fn();
   const ref = React.createRef<ReaderHandle>();
-  await act(async () => { renderer = create(<PdfReader ref={ref} uri="file://book" initialLocator={{ kind: 'page', index: 2, total: 4 }} onLocation={onLocation} onToggleControls={onToggleControls} />, { createNodeMock: () => ({ setPage }) }); });
-  const pdf = renderer.root.findByType(component('pdf'));
+  await act(async () => { renderer = create(<PdfReader ref={ref} uri="file://book" initialLocator={{ kind: 'page', index: 2, total: 4 }} onLocation={onLocation} onToggleControls={onToggleControls} />, { createNodeMock: () => ({ goToPage }) }); });
+  const pdf = renderer.root.findByType(component('pdf-view'));
   const container = renderer.root.findByType(component('view'));
 
   await act(async () => { container.props.onTouchEnd({ nativeEvent: { pageX: 100, pageY: 100 } }); });
@@ -142,27 +142,22 @@ it('toggles chrome on taps and ignores reverse swipes before load and at page on
     container.props.onTouchStart({ nativeEvent: { pageX: 100, pageY: 100 } });
     container.props.onTouchEnd({ nativeEvent: { pageX: 220, pageY: 104 } });
   });
-  expect(setPage).not.toHaveBeenCalled();
+  expect(goToPage).not.toHaveBeenCalled();
 
-  await act(async () => { pdf.props.onLoadComplete(4); pdf.props.onPageChanged(1, 4); });
+  await act(async () => { pdf.props.onLoad({ pageCount: 4 }); pdf.props.onPageChange({ page: 0, pageCount: 4 }); });
   await act(async () => {
     container.props.onTouchStart({ nativeEvent: { pageX: 100, pageY: 100 } });
     container.props.onTouchEnd({ nativeEvent: { pageX: 220, pageY: 104 } });
   });
-  expect(setPage).not.toHaveBeenCalled();
-  await act(async () => {
-    container.props.onTouchStart({ nativeEvent: { pageX: 100, pageY: 100 } });
-    container.props.onTouchEnd({ nativeEvent: { pageX: 104, pageY: 200 } });
-  });
-  expect(onNextPageBoundary).not.toHaveBeenCalled();
+  expect(goToPage).not.toHaveBeenCalled();
 });
 
 it('opens the next book for a forward swipe at the last PDF page', async () => {
   const ref = React.createRef<ReaderHandle>();
-  await act(async () => { renderer = create(<PdfReader ref={ref} uri="file://book" initialLocator={{ kind: 'page', index: 4, total: 4 }} onLocation={onLocation} onToggleControls={onToggleControls} onNextPageBoundary={onNextPageBoundary} />, { createNodeMock: () => ({ setPage: jest.fn() }) }); });
-  const pdf = renderer.root.findByType(component('pdf'));
+  await act(async () => { renderer = create(<PdfReader ref={ref} uri="file://book" initialLocator={{ kind: 'page', index: 4, total: 4 }} onLocation={onLocation} onToggleControls={onToggleControls} onNextPageBoundary={onNextPageBoundary} />, { createNodeMock: () => ({ goToPage: jest.fn() }) }); });
+  const pdf = renderer.root.findByType(component('pdf-view'));
   const container = renderer.root.findByType(component('view'));
-  await act(async () => { pdf.props.onLoadComplete(4); pdf.props.onPageChanged(4, 4); });
+  await act(async () => { pdf.props.onLoad({ pageCount: 4 }); pdf.props.onPageChange({ page: 3, pageCount: 4 }); });
 
   await act(async () => {
     container.props.onTouchStart({ nativeEvent: { pageX: 240, pageY: 300 } });

@@ -61,6 +61,7 @@
       ],
       "expo-sqlite",
       "expo-localization",
+      ["react-native-pdf-jsi", { "ocr": false }],
       [
         "expo-file-system",
         {
