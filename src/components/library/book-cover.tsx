@@ -1,7 +1,7 @@
 import { Image } from 'expo-image';
 import { type ReactNode, useEffect, useState } from 'react';
 import { StyleSheet, View } from 'react-native';
-import Pdf from 'react-native-pdf';
+import { PdfView } from 'react-native-pdf-jsi';
 
 import type { LibraryItem } from '@/domain/models';
 import { materializeLocalItem } from '@/services/local-source';
@@ -38,15 +38,14 @@ export function BookCover({ item, placeholder }: BookCoverProps) {
       accessible={false}
       importantForAccessibility="no-hide-descendants"
       style={[styles.cover, { pointerEvents: 'none' }]}>
-      <Pdf
+      <PdfView
         source={{ uri: pdfUri }}
-        page={1}
+        initialPage={0}
         singlePage
-        scale={1}
+        initialScale={1}
         minScale={1}
         maxScale={1}
-        fitPolicy={0}
-        enablePaging={false}
+        fitPolicy="width"
         enableDoubleTapZoom={false}
         onError={() => setPdfResult({ key: pdfKey, uri: null, failed: true })}
         style={styles.pdf}

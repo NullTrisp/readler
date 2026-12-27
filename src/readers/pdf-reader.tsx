@@ -1,6 +1,6 @@
 import { forwardRef, useImperativeHandle, useRef } from 'react';
 import { StyleSheet, View } from 'react-native';
-import Pdf, { type PdfRef } from 'react-native-pdf';
+import { PdfView, type PdfViewRef } from 'react-native-pdf-jsi';
 
 import type { ReaderHandle, ReaderProps } from './types';
 import { pageFromProgress } from '@/utils/locators';
@@ -9,7 +9,7 @@ export const PdfReader = forwardRef<ReaderHandle, ReaderProps>(function PdfReade
   { uri, initialLocator, onLocation, onToggleControls, onNextPageBoundary, onMetadata },
   ref,
 ) {
-  const pdf = useRef<PdfRef>(null);
+  const pdf = useRef<PdfViewRef>(null);
   const current = useRef(initialLocator?.kind === 'page' ? initialLocator.index : 1);
   const total = useRef(initialLocator?.kind === 'page' ? initialLocator.total ?? 1 : 1);
   const ready = useRef(false);
@@ -17,15 +17,15 @@ export const PdfReader = forwardRef<ReaderHandle, ReaderProps>(function PdfReade
   useImperativeHandle(ref, () => ({
     previous: () => {
       if (!ready.current || current.current <= 1) return !ready.current;
-      pdf.current?.setPage(current.current - 1);
+      pdf.current?.goToPage(current.current - 2, { animated: false });
       return true;
     },
     next: () => {
       if (!ready.current || current.current >= total.current) return !ready.current;
-      pdf.current?.setPage(current.current + 1);
+      pdf.current?.goToPage(current.current, { animated: false });
       return true;
     },
-    seek: (progress) => pdf.current?.setPage(pageFromProgress(progress, total.current)),
+    seek: (progress) => pdf.current?.goToPage(pageFromProgress(progress, total.current) - 1, { animated: false }),
   }));
   return <View style={styles.container}
     onTouchStart={(event) => { touchStart.current = { x: event.nativeEvent.pageX, y: event.nativeEvent.pageY }; }}
@@ -39,12 +39,32 @@ export const PdfReader = forwardRef<ReaderHandle, ReaderProps>(function PdfReade
         if (dy < 0 && ready.current && current.current >= total.current) onNextPageBoundary?.();
         return;
       }
+      if (Math.abs(dx) > 48 && Math.abs(dx) > Math.abs(dy)) {
+        if (!ready.current) return;
+        if (dx < 0) {
+          if (current.current >= total.current) onNextPageBoundary?.();
+          else pdf.current?.goToPage(current.current, { animated: false });
+        } else if (current.current > 1) {
+          pdf.current?.goToPage(current.current - 2, { animated: false });
+        }
+        return;
+      }
       onToggleControls();
     }}>
-    <Pdf ref={pdf} source={{ uri }} page={current.current} trustAllCerts={false} style={styles.pdf}
-      enableDoubleTapZoom horizontal={false} spacing={8}
-      onLoadComplete={(pages) => { ready.current = true; total.current = pages; onMetadata?.({ pageCount: pages }); }}
-      onPageChanged={(page, pages) => { current.current = page; total.current = pages; onLocation({ kind: 'page', index: page, total: pages }, page / pages); }} />
+    <PdfView ref={pdf} source={{ uri }} initialPage={Math.max(0, (initialLocator?.kind === 'page' ? initialLocator.index : 1) - 1)}
+      style={styles.pdf} horizontal scrollEnabled={false} enablePaging={false} enableDoubleTapZoom
+      onLoad={({ pageCount }) => {
+        ready.current = true;
+        total.current = pageCount;
+        current.current = Math.max(1, Math.min(current.current, pageCount));
+        onMetadata?.({ pageCount });
+        onLocation({ kind: 'page', index: current.current, total: pageCount }, current.current / pageCount);
+      }}
+      onPageChange={({ page, pageCount }) => {
+        current.current = page + 1;
+        total.current = pageCount;
+        onLocation({ kind: 'page', index: page + 1, total: pageCount }, (page + 1) / pageCount);
+      }} />
   </View>;
 });
 

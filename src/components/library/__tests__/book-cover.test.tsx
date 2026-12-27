@@ -9,7 +9,7 @@ import { BookCover as WebBookCover } from '../book-cover.web';
 /* eslint-enable import/no-duplicates */
 
 jest.mock('expo-image', () => ({ Image: 'image' }));
-jest.mock('react-native-pdf', () => 'pdf');
+jest.mock('react-native-pdf-jsi', () => ({ PdfView: 'pdf-view' }));
 jest.mock('@/services/local-source', () => ({ materializeLocalItem: jest.fn() }));
 jest.mock('react-native', () => ({
   View: 'view', StyleSheet: { create: (styles: unknown) => styles },
@@ -39,9 +39,9 @@ test.each([['native', BookCover], ['web', WebBookCover]] as const)('%s uses a pl
 test('renders the first PDF page after materialization and falls back on a rendering error', async () => {
   (materializeLocalItem as jest.Mock).mockResolvedValue('file://materialized');
   await act(async () => { renderer = create(<BookCover item={{ ...item, format: 'pdf' }} placeholder={placeholder} />); });
-  const pdf = renderer.root.findByType('pdf' as unknown as React.ElementType);
+  const pdf = renderer.root.findByType('pdf-view' as unknown as React.ElementType);
   expect(pdf.props.source).toEqual({ uri: 'file://materialized' });
-  expect(pdf.props.page).toBe(1);
+  expect(pdf.props.initialPage).toBe(0);
   expect(pdf.props.singlePage).toBe(true);
   await act(async () => { pdf.props.onError(); });
   expect(renderer.root.findByType('image').props.source.uri).toBe('file://cover');
