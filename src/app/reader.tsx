@@ -37,6 +37,7 @@ export default function ReaderScreen() {
   const [locator, setLocator] = useState<ReadingLocator | null>(null);
   const [percent, setPercent] = useState(0);
   const [controls, setControls] = useState(true);
+  const [optionsOpen, setOptionsOpen] = useState(false);
   const [bookmarked, setBookmarked] = useState(false);
   const [rtl, setRtl] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -135,7 +136,10 @@ export default function ReaderScreen() {
   };
 
   const toggleDirection = async () => {
-    const next = !rtl; setRtl(next); await setSetting(`direction:${id}`, next ? 'rtl' : 'ltr');
+    const next = !rtl;
+    setRtl(next);
+    setOptionsOpen(false);
+    await setSetting(`direction:${id}`, next ? 'rtl' : 'ltr');
   };
 
   const onMetadata = useCallback((metadata: Partial<BookMetadata> & { coverUri?: string | null }) => {
@@ -215,6 +219,7 @@ export default function ReaderScreen() {
   const common = {
     uri,
     initialLocator: locator,
+    rtl,
     onLocation,
     onToggleControls: toggleControls,
     onNextPageBoundary,
@@ -222,7 +227,7 @@ export default function ReaderScreen() {
   };
   return <View style={styles.container}><StatusBar hidden={!controls} style="light" />
     <Animated.View style={[styles.readerContent, pageTransitionStyle]}>
-      {item.format === 'cbz' ? <CbzReader ref={reader} {...common} itemId={item.id} rtl={rtl} /> : item.format === 'epub' ? <EpubReader ref={reader} {...common} /> : <PdfReader ref={reader} {...common} />}
+      {item.format === 'cbz' ? <CbzReader ref={reader} {...common} itemId={item.id} /> : item.format === 'epub' ? <EpubReader ref={reader} {...common} /> : <PdfReader ref={reader} {...common} />}
     </Animated.View>
     {controls && <SafeAreaView style={[StyleSheet.absoluteFill, styles.chrome]}>
       <View style={styles.top}><ReaderControl accessibilityRole="button" accessibilityLabel={t('back')} onPress={leaveReader} style={styles.circle}>
@@ -239,7 +244,18 @@ export default function ReaderScreen() {
               : { ios: 'bookmark', android: 'bookmark_border', web: 'bookmark_border' }}
             size={21}
             tintColor="#fff"
-          /></ReaderControl></View>
+          /></ReaderControl>
+        <View style={styles.optionsAnchor}>
+          <ReaderControl accessibilityRole="button" accessibilityLabel={t('bookOptions')} accessibilityState={{ expanded: optionsOpen }} onPress={() => setOptionsOpen((open) => !open)} style={styles.circle}>
+            <SymbolView name={{ ios: 'ellipsis', android: 'more_vert', web: 'more_vert' }} size={22} tintColor="#fff" />
+          </ReaderControl>
+          {optionsOpen ? <View accessibilityRole="menu" style={styles.optionsMenu}>
+            <ReaderControl accessibilityRole="menuitem" accessibilityLabel={t(rtl ? 'rtl' : 'ltr')} accessibilityState={{ selected: rtl }} onPress={() => void toggleDirection()} style={styles.directionOption}>
+              <AppText style={styles.controlText}>{t('readingDirection')}: {t(rtl ? 'rtl' : 'ltr')}</AppText>
+            </ReaderControl>
+          </View> : null}
+        </View>
+      </View>
       <View style={styles.bottom}>
         <View style={styles.progressRow}>
           <ReaderControl
@@ -262,14 +278,6 @@ export default function ReaderScreen() {
           <ReaderControl accessibilityRole="button" accessibilityLabel={t('previous')} onPress={() => movePage(-1)} style={styles.control}>
             <View style={styles.controlLabel}><SymbolView name={{ ios: 'chevron.left', android: 'chevron_left', web: 'chevron_left' }} size={18} tintColor="#fff" />{!compactChrome ? <AppText style={styles.controlText}>{t('previous')}</AppText> : null}</View>
           </ReaderControl>
-          {item.format === 'cbz' && <ReaderControl
-            accessibilityRole="button"
-            accessibilityLabel={rtl ? t('rtl') : t('ltr')}
-            accessibilityState={{ selected: rtl }}
-            onPress={() => void toggleDirection()}
-            style={styles.directionControl}>
-            <AppText style={styles.controlText}>{rtl ? 'RTL' : 'LTR'}</AppText>
-          </ReaderControl>}
           <ReaderControl accessibilityRole="button" accessibilityLabel={t('next')} onPress={() => movePage(1)} style={styles.control}>
             <View style={styles.controlLabel}>{!compactChrome ? <AppText style={styles.controlText}>{t('next')}</AppText> : null}<SymbolView name={{ ios: 'chevron.right', android: 'chevron_right', web: 'chevron_right' }} size={18} tintColor="#fff" /></View>
           </ReaderControl>
@@ -305,6 +313,9 @@ const styles = StyleSheet.create({
   top: { width: '100%', maxWidth: 960, alignSelf: 'center', padding: 8, borderRadius: 18, flexDirection: 'row', alignItems: 'center', gap: 10, backgroundColor: 'rgba(8,11,18,0.92)' },
   readerTitle: { color: '#fff', flex: 1, fontWeight: '700' },
   circle: { width: 44, height: 44, borderRadius: 22, alignItems: 'center', justifyContent: 'center', backgroundColor: '#252b38' },
+  optionsAnchor: { position: 'relative', zIndex: 2 },
+  optionsMenu: { position: 'absolute', top: 50, right: 0, minWidth: 190, padding: 6, borderRadius: 14, backgroundColor: '#252b38', borderWidth: 1, borderColor: '#59616f' },
+  directionOption: { minHeight: 44, borderRadius: 10, justifyContent: 'center', paddingHorizontal: 12 },
   bottom: { width: '100%', maxWidth: 960, alignSelf: 'center', marginTop: 'auto', padding: 12, gap: 6, borderRadius: 18, backgroundColor: 'rgba(8,11,18,0.94)' },
   progressRow: { flexDirection: 'row', alignItems: 'center', gap: 10 },
   progressHitArea: { flex: 1, minHeight: 44, justifyContent: 'center' },
@@ -313,7 +324,6 @@ const styles = StyleSheet.create({
   percentText: { minWidth: 42, color: '#fff', fontWeight: '700', textAlign: 'right' },
   navigation: { flexDirection: 'row', gap: 8 },
   control: { flex: 1, minHeight: 44, borderRadius: 12, backgroundColor: '#252b38', alignItems: 'center', justifyContent: 'center', paddingHorizontal: 10 },
-  directionControl: { minWidth: 64, minHeight: 44, borderRadius: 12, backgroundColor: '#252b38', alignItems: 'center', justifyContent: 'center', paddingHorizontal: 10 },
   controlText: { color: '#fff', fontWeight: '700' },
   controlLabel: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 4 },
   controlPressed: { opacity: 0.78 },

@@ -6,7 +6,7 @@ import type { ReaderHandle, ReaderProps } from './types';
 import { pageFromProgress } from '@/utils/locators';
 
 export const PdfReader = forwardRef<ReaderHandle, ReaderProps>(function PdfReader(
-  { uri, initialLocator, onLocation, onToggleControls, onNextPageBoundary, onMetadata },
+  { uri, initialLocator, rtl, onLocation, onToggleControls, onNextPageBoundary, onMetadata },
   ref,
 ) {
   const pdf = useRef<PdfRef>(null);
@@ -16,13 +16,13 @@ export const PdfReader = forwardRef<ReaderHandle, ReaderProps>(function PdfReade
   const touchStart = useRef<{ x: number; y: number } | null>(null);
   useImperativeHandle(ref, () => ({
     previous: () => {
-      if (!ready.current || current.current <= 1) return !ready.current;
-      pdf.current?.setPage(current.current - 1);
+      if (!ready.current || (rtl ? current.current >= total.current : current.current <= 1)) return !ready.current;
+      pdf.current?.setPage(current.current + (rtl ? 1 : -1));
       return true;
     },
     next: () => {
-      if (!ready.current || current.current >= total.current) return !ready.current;
-      pdf.current?.setPage(current.current + 1);
+      if (!ready.current || (rtl ? current.current <= 1 : current.current >= total.current)) return !ready.current;
+      pdf.current?.setPage(current.current + (rtl ? -1 : 1));
       return true;
     },
     seek: (progress) => pdf.current?.setPage(pageFromProgress(progress, total.current)),

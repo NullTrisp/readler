@@ -7,19 +7,19 @@ import type { ReaderHandle, ReaderProps } from './types';
 import { clampProgress, normalizeEpubProgress } from '@/utils/locators';
 
 export const EpubReader = forwardRef<ReaderHandle, ReaderProps>(function EpubReader(
-  { uri, initialLocator, onLocation, onToggleControls, onNextPageBoundary, onMetadata },
+  { uri, initialLocator, rtl, onLocation, onToggleControls, onNextPageBoundary, onMetadata },
   ref,
 ) {
   const { atEnd, atStart, goNext, goPrevious, goToLocation, getLocations, getMeta, isLoading } = useReader();
   useImperativeHandle(ref, () => ({
     previous: () => {
-      if (isLoading || atStart) return isLoading;
-      goPrevious();
+      if (isLoading || (rtl ? atEnd : atStart)) return isLoading;
+      (rtl ? goNext : goPrevious)();
       return true;
     },
     next: () => {
-      if (isLoading || atEnd) return isLoading;
-      goNext();
+      if (isLoading || (rtl ? atStart : atEnd)) return isLoading;
+      (rtl ? goPrevious : goNext)();
       return true;
     },
     seek: (progress) => {
