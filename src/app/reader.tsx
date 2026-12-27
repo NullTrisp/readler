@@ -105,7 +105,7 @@ export default function ReaderScreen() {
   }, [persist, sources]);
 
   const onLocation = useCallback((nextLocator: ReadingLocator, nextPercent: number) => {
-    if (item?.format === 'cbz' && latest.current.locator && nextPercent !== latest.current.percent) {
+    if ((item?.format === 'cbz' || item?.format === 'pdf') && latest.current.locator && nextPercent !== latest.current.percent) {
       pageOffset.set(nextPercent > latest.current.percent ? 24 : -24);
       pageOffset.set(withTiming(0, {
         duration: reduceMotion ? 0 : 180,

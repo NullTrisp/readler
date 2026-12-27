@@ -135,13 +135,13 @@ it('animates both page directions and reduces motion when requested', async () =
   expect(mockWithTiming).toHaveBeenLastCalledWith(0, { duration: 0, easing: 'cubic' });
 });
 
-it('keeps PDF page changes from adding the CBZ transition animation', async () => {
+it('uses the shared page transition for PDF page changes', async () => {
   const pdfBook = { ...book, format: 'pdf' };
   (useApp as jest.Mock).mockReturnValue({ mode: 'local', ready: true, items: [pdfBook], sources: [], refresh });
   (getLibraryItem as jest.Mock).mockResolvedValue(pdfBook);
   await mount();
   await act(async () => { renderer.root.findByType('pdf-reader' as unknown as React.ElementType).props.onLocation({ kind: 'page', index: 4, total: 10 }, 0.4); });
-  expect(mockSharedAssignments).toEqual([]);
+  expect(mockSharedAssignments.slice(-2)).toEqual([24, 0]);
 });
 
 it('shows a recovery screen when the file is unavailable', async () => {

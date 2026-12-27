@@ -79,7 +79,8 @@ it('restores PDF pages, clamps seeks, reports progress, and stops at boundaries'
   const pdf = renderer.root.findByType(component('pdf'));
   expect(pdf.props.page).toBe(2);
   expect(pdf.props.horizontal).toBe(true);
-  expect(pdf.props.enablePaging).toBe(true);
+  expect(pdf.props.scrollEnabled).toBe(false);
+  expect(pdf.props.enablePaging).toBe(false);
   expect(ref.current!.next()).toBe(true);
   expect(setPage).not.toHaveBeenCalled();
   await act(async () => { pdf.props.onLoadComplete(4); pdf.props.onPageChanged(2, 4); });
@@ -100,4 +101,19 @@ it('restores PDF pages, clamps seeks, reports progress, and stops at boundaries'
     container.props.onTouchEnd({ nativeEvent: { pageX: 100, pageY: 120 } });
   });
   expect(onNextPageBoundary).toHaveBeenCalledTimes(1);
+});
+
+it('moves exactly one PDF page for a horizontal swipe', async () => {
+  const setPage = jest.fn();
+  const ref = React.createRef<ReaderHandle>();
+  await act(async () => { renderer = create(<PdfReader ref={ref} uri="file://book" initialLocator={{ kind: 'page', index: 2, total: 4 }} onLocation={onLocation} onToggleControls={onToggleControls} />, { createNodeMock: () => ({ setPage }) }); });
+  const pdf = renderer.root.findByType(component('pdf'));
+  await act(async () => { pdf.props.onLoadComplete(4); pdf.props.onPageChanged(2, 4); });
+  const container = renderer.root.findByType(component('view'));
+  await act(async () => {
+    container.props.onTouchStart({ nativeEvent: { pageX: 240, pageY: 300 } });
+    container.props.onTouchEnd({ nativeEvent: { pageX: 120, pageY: 304 } });
+  });
+  expect(setPage).toHaveBeenCalledWith(3);
+  expect(onToggleControls).not.toHaveBeenCalled();
 });

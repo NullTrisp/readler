@@ -39,10 +39,20 @@ export const PdfReader = forwardRef<ReaderHandle, ReaderProps>(function PdfReade
         if (dy < 0 && ready.current && current.current >= total.current) onNextPageBoundary?.();
         return;
       }
+      if (Math.abs(dx) > 48 && Math.abs(dx) > Math.abs(dy)) {
+        if (!ready.current) return;
+        if (dx < 0) {
+          if (current.current >= total.current) onNextPageBoundary?.();
+          else pdf.current?.setPage(current.current + 1);
+        } else if (current.current > 1) {
+          pdf.current?.setPage(current.current - 1);
+        }
+        return;
+      }
       onToggleControls();
     }}>
     <Pdf ref={pdf} source={{ uri }} page={current.current} trustAllCerts={false} style={styles.pdf}
-      enableDoubleTapZoom horizontal enablePaging spacing={8}
+      enableDoubleTapZoom horizontal scrollEnabled={false} enablePaging={false} spacing={8}
       onLoadComplete={(pages) => { ready.current = true; total.current = pages; onMetadata?.({ pageCount: pages }); }}
       onPageChanged={(page, pages) => { current.current = page; total.current = pages; onLocation({ kind: 'page', index: page, total: pages }, page / pages); }} />
   </View>;
