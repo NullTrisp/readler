@@ -103,9 +103,34 @@ it('bookmarks the visible position and changes reading direction', async () => {
   await act(async () => { control('bookmark').props.onPress(); });
   expect(toggleBookmark).toHaveBeenCalledWith(book, locator);
   expect(control('unbookmark').props.accessibilityState.selected).toBe(true);
+  await act(async () => { control('bookOptions').props.onPress(); });
   await act(async () => { control('ltr').props.onPress(); });
   expect(setSetting).toHaveBeenCalledWith('direction:one', 'rtl');
   expect(renderer.root.findByType('cbz-reader' as unknown as React.ElementType).props.rtl).toBe(true);
+});
+
+it.each(['cbz', 'epub', 'pdf'] as const)('passes per-file reading direction to the %s reader', async (format) => {
+  const formattedBook = { ...book, format };
+  (getLibraryItem as jest.Mock).mockResolvedValue(formattedBook);
+  await mount();
+  await act(async () => { control('bookOptions').props.onPress(); });
+  await act(async () => { control('ltr').props.onPress(); });
+  expect(setSetting).toHaveBeenCalledWith('direction:one', 'rtl');
+  const readerType = format === 'cbz' ? 'cbz-reader' : format === 'epub' ? 'epub-reader' : 'pdf-reader';
+  expect(renderer.root.findByType(readerType as unknown as React.ElementType).props.rtl).toBe(true);
+  await act(async () => { control('bookOptions').props.onPress(); });
+  await act(async () => { control('rtl').props.onPress(); });
+  expect(setSetting).toHaveBeenLastCalledWith('direction:one', 'ltr');
+  expect(renderer.root.findByType(readerType as unknown as React.ElementType).props.rtl).toBe(false);
+});
+
+it('closes the book options menu when tapping outside it', async () => {
+  await mount();
+  await act(async () => { control('bookOptions').props.onPress(); });
+  expect(control('bookOptions').props.accessibilityState.expanded).toBe(true);
+  await act(async () => { control('closeBookOptions').props.onPress(); });
+  expect(control('bookOptions').props.accessibilityState.expanded).toBe(false);
+  expect(renderer.root.findAllByType('pressable' as unknown as React.ElementType).some((entry) => entry.props.accessibilityLabel === 'ltr')).toBe(false);
 });
 
 it('seeks with accessibility actions and moves pages', async () => {

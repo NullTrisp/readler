@@ -6,7 +6,7 @@ import { clampProgress } from '@/utils/locators';
 import type { ReaderHandle, ReaderProps } from './types';
 
 export const EpubReader = forwardRef<ReaderHandle, ReaderProps>(function EpubReader(
-  { uri, initialLocator, onLocation, onToggleControls, onNextPageBoundary, onMetadata },
+  { uri, initialLocator, rtl, onLocation, onToggleControls, onNextPageBoundary, onMetadata },
   ref,
 ) {
   const host = useRef<HTMLElement | null>(null);
@@ -63,13 +63,13 @@ export const EpubReader = forwardRef<ReaderHandle, ReaderProps>(function EpubRea
 
   useImperativeHandle(ref, () => ({
     previous: () => {
-      if (loading || boundary.current.atStart) return loading;
-      void rendition.current?.prev();
+      if (loading || (rtl ? boundary.current.atEnd : boundary.current.atStart)) return loading;
+      void (rtl ? rendition.current?.next() : rendition.current?.prev());
       return true;
     },
     next: () => {
-      if (loading || boundary.current.atEnd) return loading;
-      void rendition.current?.next();
+      if (loading || (rtl ? boundary.current.atStart : boundary.current.atEnd)) return loading;
+      void (rtl ? rendition.current?.prev() : rendition.current?.next());
       return true;
     },
     seek: (progress) => {

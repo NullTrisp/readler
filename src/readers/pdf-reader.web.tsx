@@ -6,7 +6,7 @@ import { pageFromProgress } from '@/utils/locators';
 import type { ReaderHandle, ReaderProps } from './types';
 
 export const PdfReader = forwardRef<ReaderHandle, ReaderProps>(function PdfReader(
-  { uri, initialLocator, onLocation, onToggleControls, onNextPageBoundary, onMetadata },
+  { uri, initialLocator, rtl, onLocation, onToggleControls, onNextPageBoundary, onMetadata },
   ref,
 ) {
   const { width, height } = useWindowDimensions();
@@ -80,13 +80,13 @@ export const PdfReader = forwardRef<ReaderHandle, ReaderProps>(function PdfReade
   const move = (next: number) => setPage(Math.max(1, Math.min(pages, next)));
   useImperativeHandle(ref, () => ({
     previous: () => {
-      if (loading || page <= 1) return loading;
-      move(page - 1);
+      if (loading || (rtl ? page >= pages : page <= 1)) return loading;
+      move(page + (rtl ? 1 : -1));
       return true;
     },
     next: () => {
-      if (loading || page >= pages) return loading;
-      move(page + 1);
+      if (loading || (rtl ? page <= 1 : page >= pages)) return loading;
+      move(page + (rtl ? -1 : 1));
       return true;
     },
     seek: (progress) => move(pageFromProgress(progress, pages)),

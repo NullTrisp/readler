@@ -16,7 +16,7 @@ import type { ReaderHandle, ReaderProps } from './types';
 const MAX_FILES = 10_000;
 const MAX_UNCOMPRESSED = 2 * 1024 * 1024 * 1024;
 
-interface CbzProps extends ReaderProps { itemId: string; rtl: boolean; }
+interface CbzProps extends ReaderProps { itemId: string; }
 
 export const CbzReader = forwardRef<ReaderHandle, CbzProps>(function CbzReader(
   { uri, initialLocator, itemId, rtl, onLocation, onToggleControls, onNextPageBoundary, onMetadata }, ref,

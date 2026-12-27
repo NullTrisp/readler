@@ -9,6 +9,7 @@ export interface ReaderHandle {
 export interface ReaderProps {
   uri: string;
   initialLocator: ReadingLocator | null;
+  rtl: boolean;
   onLocation(locator: ReadingLocator, progress: number): void;
   onToggleControls(): void;
   onNextPageBoundary?(): void;

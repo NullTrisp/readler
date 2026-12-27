@@ -2,6 +2,7 @@ import type { ReaderHandle, ReaderProps } from '../types';
 import { attachEpubRenderedDocumentSwipe } from '../epub-reader.web';
 
 const mockUseState = jest.fn();
+const stateSetters: jest.Mock[] = [];
 const mockUseEffect = jest.fn();
 const mockUseRef = jest.fn((current: unknown) => ({ current }));
 const mockUseImperativeHandle = jest.fn((ref: { current: unknown }, create: () => unknown) => { ref.current = create(); });
@@ -28,17 +29,24 @@ jest.mock('react-native', () => ({
 }));
 
 import { CbzReader } from '../cbz-reader.web';
-import { watchEpubForwardSwipe } from '../epub-reader.web';
+import { EpubReader, watchEpubForwardSwipe } from '../epub-reader.web';
 import { PdfReader } from '../pdf-reader.web';
 
 type Renderable<T> = { render: (props: T, ref: { current: ReaderHandle | null }) => { props: Record<string, (...args: unknown[]) => void> } };
 const cbzRender = (CbzReader as unknown as Renderable<ReaderProps & { itemId: string; rtl: boolean }>).render;
 const pdfRender = (PdfReader as unknown as Renderable<ReaderProps>).render;
+const epubRender = (EpubReader as unknown as { render: (props: ReaderProps, ref: { current: ReaderHandle | null }) => unknown }).render;
 
 function prepareState(values: unknown[]) {
+  mockUseRef.mockImplementation((current: unknown) => ({ current }));
   stateValues = values;
   stateIndex = 0;
-  mockUseState.mockImplementation(() => [stateValues[stateIndex++], jest.fn()]);
+  stateSetters.length = 0;
+  mockUseState.mockImplementation(() => {
+    const setter = jest.fn();
+    stateSetters.push(setter);
+    return [stateValues[stateIndex++], setter];
+  });
   mockUseRef.mockImplementation((current: unknown) => ({ current }));
 }
 
@@ -91,6 +99,7 @@ it('opens the next PDF book on an upward swipe past the last web page', () => {
   const onToggleControls = jest.fn();
   const tree = pdfRender({
     uri: 'book.pdf', initialLocator: null,
+    rtl: false,
     onLocation: jest.fn(), onToggleControls, onNextPageBoundary,
   }, { current: null });
 
@@ -107,6 +116,7 @@ it('does not open the next PDF book before its last web page', () => {
   const onNextPageBoundary = jest.fn();
   const tree = pdfRender({
     uri: 'book.pdf', initialLocator: null,
+    rtl: false,
     onLocation: jest.fn(), onToggleControls: jest.fn(), onNextPageBoundary,
   }, { current: null });
 
@@ -114,6 +124,59 @@ it('does not open the next PDF book before its last web page', () => {
   tree.props.onTouchEnd({ nativeEvent: { changedTouches: [{ pageX: 100, pageY: 140 }] } });
 
   expect(onNextPageBoundary).not.toHaveBeenCalled();
+});
+
+it('covers left-to-right and right-to-left web PDF navigation', () => {
+  for (const [rtl, expectedPrevious, expectedNext] of [[false, 1, 3], [true, 3, 1]] as const) {
+    prepareState([2, 4, false, null]);
+    const ref: { current: ReaderHandle | null } = { current: null };
+    pdfRender({
+      uri: 'book.pdf', initialLocator: { kind: 'page', index: 2, total: 4 }, rtl,
+      onLocation: jest.fn(), onToggleControls: jest.fn(),
+    }, ref);
+    expect(ref.current!.previous()).toBe(true);
+    expect(ref.current!.next()).toBe(true);
+    expect(stateSetters[0]).toHaveBeenNthCalledWith(1, expectedPrevious);
+    expect(stateSetters[0]).toHaveBeenNthCalledWith(2, expectedNext);
+  }
+  for (const [page, rtl] of [[1, false], [4, false], [1, true], [4, true]] as const) {
+    prepareState([page, 4, false, null]);
+    const ref: { current: ReaderHandle | null } = { current: null };
+    pdfRender({ uri: 'book.pdf', initialLocator: { kind: 'page', index: page, total: 4 }, rtl, onLocation: jest.fn(), onToggleControls: jest.fn() }, ref);
+    if ((page === 1 && !rtl) || (page === 4 && rtl)) expect(ref.current!.previous()).toBe(false);
+    else expect(ref.current!.next()).toBe(false);
+  }
+});
+
+it('covers RTL web EPUB navigation and its direction-specific boundaries', () => {
+  const rendition = { next: jest.fn(), prev: jest.fn() };
+  const makeReader = (boundary: { atStart: boolean; atEnd: boolean }) => {
+    prepareState([false, null]);
+    const refs = [
+      { current: null },
+      { current: null },
+      { current: rendition },
+      { current: boundary },
+      { current: jest.fn() },
+    ];
+    mockUseRef.mockImplementation(() => refs.shift() ?? { current: null });
+    const ref: { current: ReaderHandle | null } = { current: null };
+    epubRender({
+      uri: 'book.epub', initialLocator: null, rtl: true,
+      onLocation: jest.fn(), onToggleControls: jest.fn(),
+    }, ref);
+    return ref;
+  };
+  const ref = makeReader({ atStart: false, atEnd: false });
+  expect(ref.current!.previous()).toBe(true);
+  expect(ref.current!.next()).toBe(true);
+  expect(rendition.next).toHaveBeenCalledTimes(1);
+  expect(rendition.prev).toHaveBeenCalledTimes(1);
+
+  const atEnd = makeReader({ atStart: false, atEnd: true });
+  expect(atEnd.current!.previous()).toBe(false);
+  const atStart = makeReader({ atStart: true, atEnd: false });
+  expect(atStart.current!.next()).toBe(false);
 });
 
 it('opens the next EPUB book only for a forward horizontal swipe at the end', () => {

@@ -33,7 +33,7 @@ afterEach(async () => { if (renderer) await act(async () => renderer.unmount());
 
 it('restores EPUB position, reports metadata and location, and navigates to a selected location', async () => {
   const ref = React.createRef<ReaderHandle>();
-  await act(async () => { renderer = create(<EpubReader ref={ref} uri="file://book" initialLocator={{ kind: 'epubCfi', cfi: 'start', percent: 0 }} onLocation={onLocation} onToggleControls={onToggleControls} onNextPageBoundary={onNextPageBoundary} onMetadata={onMetadata} />); });
+  await act(async () => { renderer = create(<EpubReader ref={ref} uri="file://book" rtl={false} initialLocator={{ kind: 'epubCfi', cfi: 'start', percent: 0 }} onLocation={onLocation} onToggleControls={onToggleControls} onNextPageBoundary={onNextPageBoundary} onMetadata={onMetadata} />); });
   const reader = renderer.root.findByType(component('epub'));
   expect(reader.props.initialLocation).toBe('start');
   await act(async () => { reader.props.onReady(); reader.props.onLocationChange(3, { start: { cfi: 'middle' } }, 0.5); reader.props.onSingleTap(); });
@@ -53,7 +53,7 @@ it('restores EPUB position, reports metadata and location, and navigates to a se
 it('opens the next book when a forward EPUB swipe reaches the end', async () => {
   const ref = React.createRef<ReaderHandle>();
   mockEnd = true;
-  await act(async () => { renderer = create(<EpubReader ref={ref} uri="file://book" initialLocator={null} onLocation={onLocation} onToggleControls={onToggleControls} onNextPageBoundary={onNextPageBoundary} />); });
+  await act(async () => { renderer = create(<EpubReader ref={ref} uri="file://book" rtl={false} initialLocator={null} onLocation={onLocation} onToggleControls={onToggleControls} onNextPageBoundary={onNextPageBoundary} />); });
   const reader = renderer.root.findByType(component('epub'));
   await act(async () => { reader.props.onSwipeLeft(); });
   expect(onNextPageBoundary).toHaveBeenCalledTimes(1);
@@ -62,20 +62,36 @@ it('opens the next book when a forward EPUB swipe reaches the end', async () => 
 it('does not navigate beyond EPUB boundaries or before loading finishes', async () => {
   const ref = React.createRef<ReaderHandle>();
   mockStart = true; mockEnd = true;
-  await act(async () => { renderer = create(<EpubReader ref={ref} uri="file://book" initialLocator={null} onLocation={onLocation} onToggleControls={onToggleControls} />); });
+  await act(async () => { renderer = create(<EpubReader ref={ref} uri="file://book" rtl={false} initialLocator={null} onLocation={onLocation} onToggleControls={onToggleControls} />); });
   expect(ref.current!.previous()).toBe(false);
   expect(ref.current!.next()).toBe(false);
   mockLoading = true;
-  await act(async () => { renderer.update(<EpubReader ref={ref} uri="file://book" initialLocator={null} onLocation={onLocation} onToggleControls={onToggleControls} />); });
+  await act(async () => { renderer.update(<EpubReader ref={ref} uri="file://book" rtl={false} initialLocator={null} onLocation={onLocation} onToggleControls={onToggleControls} />); });
   expect(ref.current!.previous()).toBe(true);
   expect(ref.current!.next()).toBe(true);
   expect(mockGoNext).not.toHaveBeenCalled();
 });
 
+it('reverses EPUB previous and next actions for right-to-left reading', async () => {
+  const ref = React.createRef<ReaderHandle>();
+  await act(async () => { renderer = create(<EpubReader ref={ref} uri="file://book" initialLocator={null} rtl onLocation={onLocation} onToggleControls={onToggleControls} />); });
+  ref.current!.previous(); ref.current!.next();
+  expect(mockGoNext).toHaveBeenCalledTimes(1); expect(mockGoPrevious).toHaveBeenCalledTimes(1);
+});
+
+it('reverses PDF previous and next page actions for right-to-left reading', async () => {
+  const setPage = jest.fn(); const ref = React.createRef<ReaderHandle>();
+  await act(async () => { renderer = create(<PdfReader ref={ref} uri="file://book" initialLocator={{ kind: 'page', index: 2, total: 4 }} rtl onLocation={onLocation} onToggleControls={onToggleControls} />, { createNodeMock: () => ({ setPage }) }); });
+  const pdf = renderer.root.findByType(component('pdf'));
+  await act(async () => { pdf.props.onLoadComplete(4); pdf.props.onPageChanged(2, 4); });
+  ref.current!.previous(); expect(setPage).toHaveBeenLastCalledWith(3);
+  ref.current!.next(); expect(setPage).toHaveBeenLastCalledWith(1);
+});
+
 it('restores PDF pages, clamps seeks, reports progress, and stops at boundaries', async () => {
   const setPage = jest.fn();
   const ref = React.createRef<ReaderHandle>();
-  await act(async () => { renderer = create(<PdfReader ref={ref} uri="file://book" initialLocator={{ kind: 'page', index: 2, total: 4 }} onLocation={onLocation} onToggleControls={onToggleControls} onNextPageBoundary={onNextPageBoundary} onMetadata={onMetadata} />, { createNodeMock: () => ({ setPage }) }); });
+  await act(async () => { renderer = create(<PdfReader ref={ref} uri="file://book" rtl={false} initialLocator={{ kind: 'page', index: 2, total: 4 }} onLocation={onLocation} onToggleControls={onToggleControls} onNextPageBoundary={onNextPageBoundary} onMetadata={onMetadata} />, { createNodeMock: () => ({ setPage }) }); });
   const pdf = renderer.root.findByType(component('pdf'));
   expect(pdf.props.page).toBe(2);
   expect(ref.current!.next()).toBe(true);
