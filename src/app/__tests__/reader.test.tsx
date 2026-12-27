@@ -140,8 +140,20 @@ it('uses the shared page transition for PDF page changes', async () => {
   (useApp as jest.Mock).mockReturnValue({ mode: 'local', ready: true, items: [pdfBook], sources: [], refresh });
   (getLibraryItem as jest.Mock).mockResolvedValue(pdfBook);
   await mount();
-  await act(async () => { renderer.root.findByType('pdf-reader' as unknown as React.ElementType).props.onLocation({ kind: 'page', index: 4, total: 10 }, 0.4); });
+  const reader = renderer.root.findByType('pdf-reader' as unknown as React.ElementType);
+  await act(async () => { reader.props.onLocation({ kind: 'page', index: 4, total: 10 }, 0.4); });
   expect(mockSharedAssignments.slice(-2)).toEqual([24, 0]);
+  await act(async () => { reader.props.onLocation({ kind: 'page', index: 4, total: 10 }, 0.4); });
+  expect(mockSharedAssignments).toHaveLength(2);
+});
+
+it('does not animate EPUB page changes', async () => {
+  const epubBook = { ...book, format: 'epub' };
+  (useApp as jest.Mock).mockReturnValue({ mode: 'local', ready: true, items: [epubBook], sources: [], refresh });
+  (getLibraryItem as jest.Mock).mockResolvedValue(epubBook);
+  await mount();
+  await act(async () => { renderer.root.findByType('epub-reader' as unknown as React.ElementType).props.onLocation({ kind: 'page', index: 4, total: 10 }, 0.4); });
+  expect(mockSharedAssignments).toEqual([]);
 });
 
 it('shows a recovery screen when the file is unavailable', async () => {

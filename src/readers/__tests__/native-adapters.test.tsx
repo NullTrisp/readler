@@ -116,4 +116,57 @@ it('moves exactly one PDF page for a horizontal swipe', async () => {
   });
   expect(setPage).toHaveBeenCalledWith(3);
   expect(onToggleControls).not.toHaveBeenCalled();
+  await act(async () => { pdf.props.onPageChanged(3, 4); });
+  await act(async () => {
+    container.props.onTouchStart({ nativeEvent: { pageX: 120, pageY: 300 } });
+    container.props.onTouchEnd({ nativeEvent: { pageX: 240, pageY: 304 } });
+  });
+  expect(setPage).toHaveBeenLastCalledWith(2);
+});
+
+it('toggles chrome on taps and ignores reverse swipes before load and at page one', async () => {
+  const setPage = jest.fn();
+  const ref = React.createRef<ReaderHandle>();
+  await act(async () => { renderer = create(<PdfReader ref={ref} uri="file://book" initialLocator={{ kind: 'page', index: 2, total: 4 }} onLocation={onLocation} onToggleControls={onToggleControls} />, { createNodeMock: () => ({ setPage }) }); });
+  const pdf = renderer.root.findByType(component('pdf'));
+  const container = renderer.root.findByType(component('view'));
+
+  await act(async () => { container.props.onTouchEnd({ nativeEvent: { pageX: 100, pageY: 100 } }); });
+  await act(async () => {
+    container.props.onTouchStart({ nativeEvent: { pageX: 100, pageY: 100 } });
+    container.props.onTouchEnd({ nativeEvent: { pageX: 112, pageY: 108 } });
+  });
+  expect(onToggleControls).toHaveBeenCalledTimes(1);
+
+  await act(async () => {
+    container.props.onTouchStart({ nativeEvent: { pageX: 100, pageY: 100 } });
+    container.props.onTouchEnd({ nativeEvent: { pageX: 220, pageY: 104 } });
+  });
+  expect(setPage).not.toHaveBeenCalled();
+
+  await act(async () => { pdf.props.onLoadComplete(4); pdf.props.onPageChanged(1, 4); });
+  await act(async () => {
+    container.props.onTouchStart({ nativeEvent: { pageX: 100, pageY: 100 } });
+    container.props.onTouchEnd({ nativeEvent: { pageX: 220, pageY: 104 } });
+  });
+  expect(setPage).not.toHaveBeenCalled();
+  await act(async () => {
+    container.props.onTouchStart({ nativeEvent: { pageX: 100, pageY: 100 } });
+    container.props.onTouchEnd({ nativeEvent: { pageX: 104, pageY: 200 } });
+  });
+  expect(onNextPageBoundary).not.toHaveBeenCalled();
+});
+
+it('opens the next book for a forward swipe at the last PDF page', async () => {
+  const ref = React.createRef<ReaderHandle>();
+  await act(async () => { renderer = create(<PdfReader ref={ref} uri="file://book" initialLocator={{ kind: 'page', index: 4, total: 4 }} onLocation={onLocation} onToggleControls={onToggleControls} onNextPageBoundary={onNextPageBoundary} />, { createNodeMock: () => ({ setPage: jest.fn() }) }); });
+  const pdf = renderer.root.findByType(component('pdf'));
+  const container = renderer.root.findByType(component('view'));
+  await act(async () => { pdf.props.onLoadComplete(4); pdf.props.onPageChanged(4, 4); });
+
+  await act(async () => {
+    container.props.onTouchStart({ nativeEvent: { pageX: 240, pageY: 300 } });
+    container.props.onTouchEnd({ nativeEvent: { pageX: 120, pageY: 304 } });
+  });
+  expect(onNextPageBoundary).toHaveBeenCalledTimes(1);
 });
