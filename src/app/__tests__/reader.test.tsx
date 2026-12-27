@@ -118,6 +118,10 @@ it.each(['cbz', 'epub', 'pdf'] as const)('passes per-file reading direction to t
   expect(setSetting).toHaveBeenCalledWith('direction:one', 'rtl');
   const readerType = format === 'cbz' ? 'cbz-reader' : format === 'epub' ? 'epub-reader' : 'pdf-reader';
   expect(renderer.root.findByType(readerType as unknown as React.ElementType).props.rtl).toBe(true);
+  await act(async () => { control('bookOptions').props.onPress(); });
+  await act(async () => { control('rtl').props.onPress(); });
+  expect(setSetting).toHaveBeenLastCalledWith('direction:one', 'ltr');
+  expect(renderer.root.findByType(readerType as unknown as React.ElementType).props.rtl).toBe(false);
 });
 
 it('seeks with accessibility actions and moves pages', async () => {
